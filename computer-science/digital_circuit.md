@@ -1,5 +1,45 @@
 # 数字电路
 
+## 目录
+
+- [一、逻辑门与逻辑代数](#一逻辑门与逻辑代数)
+  - [1.1 二值逻辑与基本逻辑门（Logic Gates）](#11-二值逻辑与基本逻辑门logic-gates)
+  - [1.2 逻辑代数的基本定律与规则（Boolean Algebra）](#12-逻辑代数的基本定律与规则boolean-algebra)
+  - [1.3 逻辑函数的标准形式（Canonical Forms）](#13-逻辑函数的标准形式canonical-forms)
+  - [1.4 逻辑函数的化简方法（Logic Minimization）](#14-逻辑函数的化简方法logic-minimization)
+- [二、组合逻辑电路](#二组合逻辑电路)
+  - [2.1 组合逻辑电路的基本概念、分析与设计](#21-组合逻辑电路的基本概念分析与设计)
+  - [2.2 竞争-冒险现象与消除方法（Race & Hazard）](#22-竞争-冒险现象与消除方法race--hazard)
+  - [2.3 多路选择器（MUX）](#23-多路选择器mux)
+  - [2.4 译码器（Decoder）](#24-译码器decoder)
+  - [2.5 优先编码器（Priority Encoder）](#25-优先编码器priority-encoder)
+  - [2.6 半加器与全加器（Half Adder & Full Adder）](#26-半加器与全加器half-adder--full-adder)
+  - [2.7 行波进位加法器（RCA）与超前进位加法器（CLA）](#27-行波进位加法器rca与超前进位加法器cla)
+  - [2.8 数值比较器（Comparator）](#28-数值比较器comparator)
+  - [2.9 桶形移位器（Barrel Shifter）](#29-桶形移位器barrel-shifter)
+  - [2.10 奇偶校验器（Parity Generator / Checker）](#210-奇偶校验器parity-generator--checker)
+  - [2.11 二进制码与格雷码转换器（Binary-Gray Converter）](#211-二进制码与格雷码转换器binary-gray-converter)
+  - [2.12 算术逻辑单元（ALU）](#212-算术逻辑单元alu)
+  - [2.13 固定优先级仲裁器（Fixed-Priority Arbiter）](#213-固定优先级仲裁器fixed-priority-arbiter)
+- [三、时序逻辑电路](#三时序逻辑电路)
+  - [3.1 时序逻辑电路的基本概念、分析与设计](#31-时序逻辑电路的基本概念分析与设计)
+  - [3.2 锁存器与触发器原理及特性方程（Latches & Flip-Flops）](#32-锁存器与触发器原理及特性方程latches--flip-flops)
+  - [3.3 时序分析、亚稳态与跨时钟域基础（STA & CDC）](#33-时序分析亚稳态与跨时钟域基础sta--cdc)
+  - [3.4 D触发器（D Flip-Flop）](#34-d触发器d-flip-flop)
+  - [3.5 JK触发器与T触发器（JK & T Flip-Flop）](#35-jk触发器与t触发器jk--t-flip-flop)
+  - [3.6 寄存器堆（Register File）](#36-寄存器堆register-file)
+  - [3.7 移位寄存器（Shift Register）](#37-移位寄存器shift-register)
+  - [3.8 同步计数器（Counter）](#38-同步计数器counter)
+  - [3.9 边沿检测器（Edge Detector）](#39-边沿检测器edge-detector)
+  - [3.10 两级触发器同步器（2-FF Synchronizer）](#310-两级触发器同步器2-ff-synchronizer)
+  - [3.11 有限状态机（FSM）](#311-有限状态机fsm)
+  - [3.12 时钟分频器（Clock Divider）](#312-时钟分频器clock-divider)
+  - [3.13 轮询仲裁器（Round-Robin Arbiter）](#313-轮询仲裁器round-robin-arbiter)
+  - [3.14 同步FIFO（Synchronous FIFO）](#314-同步fifosynchronous-fifo)
+  - [3.15 异步FIFO（Asynchronous FIFO）](#315-异步fifoasynchronous-fifo)
+
+---
+
 ## 一、逻辑门与逻辑代数
 
 ### 1.1 二值逻辑与基本逻辑门（Logic Gates）
@@ -8,66 +48,50 @@
 
 - **二值逻辑与正负逻辑** ：数字电路中逻辑变量仅取`0`和`1`两个值，表示两种互斥逻辑状态。约定高电平表示`1`、低电平表示`0`称为 **正逻辑** ；反之称为 **负逻辑** 。无特殊说明时默认采用正逻辑。
 - **逻辑函数与真值表** ：若输出变量 $Y$ 的取值唯一取决于 $n$ 个输入变量 $(A_1, A_2, \dots, A_n)$ 的取值组合，则称 $Y = F(A_1, A_2, \dots, A_n)$ 为逻辑函数。列举全部 $2^n$ 种输入组合及其对应输出值的表格称为 **真值表（Truth Table）** 。
-- **门电路关键电气与时序参数** ：
-  - **噪声容限（Noise Margin）** ：衡量逻辑门抗干扰能力，定义为：
-
-    $$
-    NM_H = V_{OH} - V_{IH}, \quad NM_L = V_{IL} - V_{OL}
-    $$
-
-    其中 $V_{OH}$ 、 $V_{OL}$ 分别为门电路保证输出的高、低电平边界， $V_{IH}$ 、 $V_{IL}$ 分别为输入端可正确识别的高、低电平阈值。
-  - **传播延迟与污染延迟** ：**传播延迟** $t_{pd}$ 指输入变化到输出完全稳定的最大延迟（在单门评估中平均传输延迟常记为 $t_{pd} = (t_{pLH} + t_{pHL})/2$ ）；**污染延迟** $t_{cd}$ 指输入变化后输出最早开始改变的最小延迟。
-  - **扇入与扇出** ：**扇入（Fan-in）** 是逻辑门的输入端个数；**扇出（Fan-out）** 是一个门输出端在保证逻辑电平正常前提下能驱动的同类负载门最大个数。
-  - **CMOS 动态功耗** ：由负载电容充放电引起，决定高速数字系统的主要功耗：
-
-    $$
-    P_{dyn} = \alpha C_L V_{DD}^2 f
-    $$
-
-    其中 $\alpha$ 为翻转活动因子， $C_L$ 为等效负载电容， $V_{DD}$ 为电源电压， $f$ 为时钟频率；静态漏电功耗为 $P_{stat} = I_{leak} V_{DD}$ 。
 
 #### 常用逻辑门与功能完备集
 
-| 逻辑门 | 逻辑表达式 | 逻辑功能摘要 | 2输入真值表（ $AB$ = `00, 01, 10, 11` ） |
-| :--- | :--- | :--- | :--- |
-| 与门（AND） | $Y = A \cdot B$ | 全`1`出`1`，有`0`出`0` | `0, 0, 0, 1` |
-| 或门（OR） | $Y = A + B$ | 有`1`出`1`，全`0`出`0` | `0, 1, 1, 1` |
-| 非门（NOT） | $Y = \overline{A}$ | 输入取反 | `A=0 -> 1`，`A=1 -> 0` |
-| 与非门（NAND） | $Y = \overline{A \cdot B}$ | 全`1`出`0`，有`0`出`1` | `1, 1, 1, 0` |
-| 或非门（NOR） | $Y = \overline{A + B}$ | 全`0`出`1`，有`1`出`0` | `1, 0, 0, 0` |
-| 异或门（XOR） | $Y = A \oplus B = \overline{A}B + A\overline{B}$ | 相异出`1`，相同出`0` | `0, 1, 1, 0` |
-| 同或门（XNOR） | $Y = A \odot B = AB + \overline{A}\overline{B}$ | 相同出`1`，相异出`0` | `1, 0, 0, 1` |
+| 逻辑门         | 逻辑表达式                                         | 逻辑功能摘要                   | 2输入真值表（ $AB$ = `00, 01, 10, 11` ） |
+| :------------- | :------------------------------------------------- | :----------------------------- | :------------------------------------------- |
+| 与门（AND）    | $Y = A \cdot B$                                  | 全`1`出`1`，有`0`出`0` | `0, 0, 0, 1`                               |
+| 或门（OR）     | $Y = A + B$                                      | 有`1`出`1`，全`0`出`0` | `0, 1, 1, 1`                               |
+| 非门（NOT）    | $Y = \overline{A}$                               | 输入取反                       | `A=0 -> 1`，`A=1 -> 0`                   |
+| 与非门（NAND） | $Y = \overline{A \cdot B}$                       | 全`1`出`0`，有`0`出`1` | `1, 1, 1, 0`                               |
+| 或非门（NOR）  | $Y = \overline{A + B}$                           | 全`0`出`1`，有`1`出`0` | `1, 0, 0, 0`                               |
+| 异或门（XOR）  | $Y = A \oplus B = \overline{A}B + A\overline{B}$ | 相异出`1`，相同出`0`       | `0, 1, 1, 0`                               |
+| 同或门（XNOR） | $Y = A \odot B = AB + \overline{A}\overline{B}$  | 相同出`1`，相异出`0`       | `1, 0, 0, 1`                               |
 
 此外，**三态门（Tri-state Buffer）** 在普通输出`0`、`1`之外增加了 **高阻态（`Z`）** ：使能有效时正常传输数据，使能无效时输出端与总线电气隔离，常用于多驱动源共享总线结构。
 
-- **功能完备集（Functional Completeness）** ：能实现任意逻辑函数的逻辑门集合称为功能完备集。`{AND, OR, NOT}`、`{NAND}` 和 `{NOR}` 均为功能完备集。
-  - 仅用 **与非门（NAND）** 实现基本运算：
+**功能完备集（Functional Completeness）** ：能实现任意逻辑函数的逻辑门集合称为功能完备集。`{AND, OR, NOT}`、`{NAND}` 和 `{NOR}` 均为功能完备集。
 
-    $$
-    \overline{A} = \overline{A \cdot A}, \quad A \cdot B = \overline{\overline{A \cdot B}}, \quad A + B = \overline{\overline{A} \cdot \overline{B}}
-    $$
+- 仅用 **与非门（NAND）** 实现基本运算：
 
-  - 仅用 **或非门（NOR）** 实现基本运算：
+```math
+\overline{A} = \overline{A \cdot A}, \quad A \cdot B = \overline{\overline{A \cdot B}}, \quad A + B = \overline{\overline{A} \cdot \overline{B}}
+```
 
-    $$
-    \overline{A} = \overline{A + A}, \quad A + B = \overline{\overline{A + B}}, \quad A \cdot B = \overline{\overline{A} + \overline{B}}
-    $$
+- 仅用 **或非门（NOR）** 实现基本运算：
 
-- **异或与同或常用公式** ：
+```math
+\overline{A} = \overline{A + A}, \quad A + B = \overline{\overline{A + B}}, \quad A \cdot B = \overline{\overline{A} + \overline{B}}
+```
 
-  $$
-  A \oplus 0 = A, \quad A \oplus 1 = \overline{A}, \quad A \oplus A = 0, \quad A \oplus \overline{A} = 1
-  $$
+**异或与同或常用公式** ：
 
-  $$
-  A \oplus B = B \oplus A, \quad (A \oplus B) \oplus C = A \oplus (B \oplus C)
-  $$
+```math
+A \oplus 0 = A, \quad A \oplus 1 = \overline{A}, \quad A \oplus A = 0, \quad A \oplus \overline{A} = 1
+```
 
-  $$
-  \overline{A \oplus B} = A \odot B = \overline{A} \oplus B = A \oplus \overline{B}
-  $$
+```math
+A \oplus B = B \oplus A, \quad (A \oplus B) \oplus C = A \oplus (B \oplus C)
+```
 
-  多变量推广：当变量个数为 **奇数** 时，连续异或与连续同或等价（如 $A \oplus B \oplus C = A \odot B \odot C$ ）；当变量个数为 **偶数** 时，二者互为反函数。
+```math
+\overline{A \oplus B} = A \odot B = \overline{A} \oplus B = A \oplus \overline{B}
+```
+
+多变量推广：当变量个数为 **奇数** 时，连续异或与连续同或等价（如 $A \oplus B \oplus C = A \odot B \odot C$ ）；当变量个数为 **偶数** 时，二者互为反函数。
 
 ### 1.2 逻辑代数的基本定律与规则（Boolean Algebra）
 
@@ -75,24 +99,24 @@
 
 逻辑代数中运算优先级由高到低依次为：**括号 > 非（ $\overline{\cdot}$ ） > 与（ $\cdot$ ） > 或（ $+$ ）** 。
 
-| 定律名称 | 公式（与/或对偶形式） |
-| :--- | :--- |
-| 0-1律 | $A + 0 = A, \quad A \cdot 1 = A, \quad A + 1 = 1, \quad A \cdot 0 = 0$ |
-| 幂等律（重叠律） | $A + A = A, \quad A \cdot A = A$ |
-| 互补律 | $A + \overline{A} = 1, \quad A \cdot \overline{A} = 0$ |
-| 还原律（双重否定律） | $\overline{\overline{A}} = A$ |
-| 交换律 | $A + B = B + A, \quad A \cdot B = B \cdot A$ |
-| 结合律 | $(A + B) + C = A + (B + C), \quad (A \cdot B) \cdot C = A \cdot (B \cdot C)$ |
-| 分配律 | $A(B + C) = AB + AC, \quad A + BC = (A + B)(A + C)$ |
-| 德摩根定理（反演律） | $\overline{A + B} = \overline{A} \cdot \overline{B}, \quad \overline{A \cdot B} = \overline{A} + \overline{B}$ |
-| 吸收律 | $A + AB = A, \quad A(A + B) = A, \quad A + \overline{A}B = A + B, \quad A(\overline{A} + B) = AB$ |
-| 冗余律（共识定理） | $AB + \overline{A}C + BC = AB + \overline{A}C, \quad (A + B)(\overline{A} + C)(B + C) = (A + B)(\overline{A} + C)$ |
+| 定律名称             | 公式（与/或对偶形式）                                                                                                |
+| :------------------- | :------------------------------------------------------------------------------------------------------------------- |
+| 0-1律                | $A + 0 = A, \quad A \cdot 1 = A, \quad A + 1 = 1, \quad A \cdot 0 = 0$                                             |
+| 幂等律（重叠律）     | $A + A = A, \quad A \cdot A = A$                                                                                   |
+| 互补律               | $A + \overline{A} = 1, \quad A \cdot \overline{A} = 0$                                                             |
+| 还原律（双重否定律） | $\overline{\overline{A}} = A$                                                                                      |
+| 交换律               | $A + B = B + A, \quad A \cdot B = B \cdot A$                                                                       |
+| 结合律               | $(A + B) + C = A + (B + C), \quad (A \cdot B) \cdot C = A \cdot (B \cdot C)$                                       |
+| 分配律               | $A(B + C) = AB + AC, \quad A + BC = (A + B)(A + C)$                                                                |
+| 德摩根定理（反演律） | $\overline{A + B} = \overline{A} \cdot \overline{B}, \quad \overline{A \cdot B} = \overline{A} + \overline{B}$     |
+| 吸收律               | $A + AB = A, \quad A(A + B) = A, \quad A + \overline{A}B = A + B, \quad A(\overline{A} + B) = AB$                  |
+| 冗余律（共识定理）   | $AB + \overline{A}C + BC = AB + \overline{A}C, \quad (A + B)(\overline{A} + C)(B + C) = (A + B)(\overline{A} + C)$ |
 
 德摩根定理可推广至任意 $n$ 变量形式：
 
-$$
+```math
 \overline{A_1 + A_2 + \dots + A_n} = \overline{A_1} \cdot \overline{A_2} \cdots \overline{A_n}, \quad \overline{A_1 \cdot A_2 \cdots A_n} = \overline{A_1} + \overline{A_2} + \dots + \overline{A_n}
-$$
+```
 
 #### 逻辑代数的三条重要规则
 
@@ -115,17 +139,17 @@ $$
 
 最小项与最大项满足如下核心性质：
 
-$$
+```math
 m_i \cdot m_j = 0 \ (i \ne j), \quad \sum_{i=0}^{2^n-1} m_i = 1
-$$
+```
 
-$$
+```math
 M_i + M_j = 1 \ (i \ne j), \quad \prod_{i=0}^{2^n-1} M_i = 0
-$$
+```
 
-$$
+```math
 M_i = \overline{m_i}, \quad m_i = \overline{M_i}
-$$
+```
 
 此外，**逻辑相邻性** 是化简的基础：若两个最小项仅有1个变量互为反变量（其余变量完全相同），二者相加即可消去该变量（如 $ABC + AB\overline{C} = AB$ ）。
 
@@ -135,33 +159,33 @@ $$
 
 - **标准与或式（最小项之和，Canonical SOP）** ：取真值表中输出为`1`的全体最小项相或：
 
-  $$
-  F(A_{n-1}, \dots, A_0) = \sum m(i_1, i_2, \dots, i_k)
-  $$
+```math
+F(A_{n-1}, \dots, A_0) = \sum m(i_1, i_2, \dots, i_k)
+```
 
 - **标准或与式（最大项之积，Canonical POS）** ：取真值表中输出为`0`的全体最大项相与：
 
-  $$
-  F(A_{n-1}, \dots, A_0) = \prod M(j_1, j_2, \dots, j_{2^n - k})
-  $$
+```math
+F(A_{n-1}, \dots, A_0) = \prod M(j_1, j_2, \dots, j_{2^n - k})
+```
 
 两种标准式的下标集合互为全集 $\{0, 1, \dots, 2^n - 1\}$ 中的补集，且反函数满足：
 
-$$
+```math
 \overline{F} = \sum m(j_1, \dots, j_{2^n - k}) = \prod M(i_1, \dots, i_k)
-$$
+```
 
-- **香农展开定理（Shannon's Expansion Theorem）** ：可将任意 $n$ 变量逻辑函数按某一变量 $A$ 递归分解为两个 $n-1$ 变量子函数，这是多路选择器实现任意逻辑函数和逻辑综合分解的理论基础：
+**香农展开定理（Shannon's Expansion Theorem）** ：可将任意 $n$ 变量逻辑函数按某一变量 $A$ 递归分解为两个 $n-1$ 变量子函数，这是多路选择器实现任意逻辑函数和逻辑综合分解的理论基础：
 
-  $$
-  F(A, B, \dots) = A \cdot F(1, B, \dots) + \overline{A} \cdot F(0, B, \dots)
-  $$
+```math
+F(A, B, \dots) = A \cdot F(1, B, \dots) + \overline{A} \cdot F(0, B, \dots)
+```
 
-  其对偶形式为：
+其对偶形式为：
 
-  $$
-  F(A, B, \dots) = \bigl(A + F(0, B, \dots)\bigr) \cdot \bigl(\overline{A} + F(1, B, \dots)\bigr)
-  $$
+```math
+F(A, B, \dots) = \bigl(A + F(0, B, \dots)\bigr) \cdot \bigl(\overline{A} + F(1, B, \dots)\bigr)
+```
 
 ### 1.4 逻辑函数的化简方法（Logic Minimization）
 
@@ -181,6 +205,7 @@ $$
 
 - **基本原理** ：卡诺图将 $n$ 变量的 $2^n$ 个最小项按 **格雷码** 顺序排列为二维方格阵列（如 `00, 01, 11, 10` ），保证几何上相邻（包括上下边界、左右边界首尾卷绕相邻）的两个方格在逻辑上仅相差1个变量。通常适用于 $n \le 4$ （最多至5~6变量）的手工化简。
 - **合并画圈原则** ：
+
   1. 每个包围圈内只能包含`1`（或无关项），且方格总数必须为 $2^k$ （ $k = 0, 1, 2, \dots$ ），对应消去 $k$ 个变量、保留 $n - k$ 个变量。
   2. 圈应尽可能大（乘积项因子最少），圈数应尽可能少（乘积项总数最少）。
   3. 优先圈出 **实质质蕴含项（Essential Prime Implicant）** ——即包含仅能被唯一最大圈覆盖的`1`格的圈。
@@ -188,9 +213,9 @@ $$
   5. 若要求最简或与式，只需对卡诺图中的`0`格按同样规则画圈写出 $\overline{F}$ 的最简与或式，再取反即得 $F$ 的最简或与式。
 - **含无关项（Don't Care，$d$ 或 $\times$ ）的化简** ：当某些输入组合在物理约束下不可能出现或输出值不关心时，记作无关项 $d$ 。画圈时无关项可灵活视作`1`（用于扩大包围圈）或`0`（不必刻意覆盖），从而得到更简表达式：
 
-  $$
-  F = \sum m(\dots) + \sum d(\dots)
-  $$
+```math
+F = \sum m(\dots) + \sum d(\dots)
+```
 
 - **列表化简法（Quine-McCluskey 法）** ：当变量数较多（ $n > 5$ ）时，卡诺图不再直观，工程与EDA工具可采用列表法或启发式算法（如 Espresso）。Q-M法先按最小项二进制中`1`的个数分组逐级合并找出全部质蕴含项，再通过质蕴含项覆盖表选出覆盖所有最小项的最少集合。
 
@@ -206,9 +231,9 @@ $$
 
 设输入向量为 $\mathbf{X} = (X_1, X_2, \dots, X_n)$ ，输出向量为 $\mathbf{Y} = (Y_1, Y_2, \dots, Y_m)$ ，其静态逻辑关系可表示为：
 
-$$
+```math
 \mathbf{Y} = F(\mathbf{X})
-$$
+```
 
 #### 分析与设计步骤
 
@@ -234,15 +259,15 @@ $$
 
 - **关键路径（Critical Path）传播延迟** $t_{pd,\text{comb}}$ ：决定输出最晚何时稳定，制约系统最高时钟频率：
 
-  $$
-  t_{pd,\text{comb}} = \max_{\text{all paths}} \sum_{i \in \text{path}} t_{pd,i}
-  $$
+```math
+t_{pd,\text{comb}} = \max_{\text{all paths}} \sum_{i \in \text{path}} t_{pd,i}
+```
 
 - **最短路径（Short Path）污染延迟** $t_{cd,\text{comb}}$ ：决定输出最早何时开始变化，关系到后级触发器的保持时间满足与否：
 
-  $$
-  t_{cd,\text{comb}} = \min_{\text{all paths}} \sum_{i \in \text{path}} t_{cd,i}
-  $$
+```math
+t_{cd,\text{comb}} = \min_{\text{all paths}} \sum_{i \in \text{path}} t_{cd,i}
+```
 
 #### 竞争与冒险的成因、分类及消除
 
@@ -266,9 +291,9 @@ $$
 
 **多路选择器** 根据 $n$ 位选择信号`sel`，从 $2^n$ 路输入数据中选通唯一一路送至输出端，其逻辑函数为：
 
-$$
+```math
 Y = \sum_{i=0}^{2^n-1} m_i \cdot D_i
-$$
+```
 
 其中 $m_i$ 为选择信号`sel`对应的最小项。结合香农展开定理，多路选择器还可作为通用组合逻辑发生器：一个 $2^n$ 选1 MUX 可直接实现任意 $n$ 变量逻辑函数（数据端接`0`/`1`），若将第 $n+1$ 个变量及其反变量引入数据端，更可实现任意 $n+1$ 变量逻辑函数。设计中需覆盖`sel`的全部取值（含`default`分支），以避免组合逻辑中综合出不必要的锁存器。
 
@@ -303,9 +328,9 @@ endmodule
 
 **译码器** 将 $n$ 位二进制编码映射为 $2^n$ 位独热码（one-hot）输出。当使能端`en`有效时，仅有与输入二进制值对应的那一位输出为`1`，其余位为`0`；使能无效时全部输出`0`：
 
-$$
+```math
 Y_i = \text{en} \cdot m_i \quad (i = 0, 1, \dots, 2^n - 1)
-$$
+```
 
 由于 $n$ 线至 $2^n$ 线译码器一次性产生全部 $2^n$ 个最小项，配合外部或门（或低有效译码器配与非门）即可实现任意 $n$ 变量组合逻辑函数 $F = \sum m_i$ 。译码器也广泛用于存储器地址译码与片选控制。
 
@@ -375,15 +400,15 @@ endmodule
 
 - **半加器** ：实现2个1比特二进制数相加，不考虑低位进位，逻辑关系为：
 
-  $$
-  S = A \oplus B, \quad C_{out} = A \cdot B
-  $$
+```math
+S = A \oplus B, \quad C_{out} = A \cdot B
+```
 
 - **全加器** ：在半加器基础上加入低位进位 $C_{in}$ ，可由2个半加器加1个或门构成，逻辑关系为：
 
-  $$
-  S = A \oplus B \oplus C_{in}, \quad C_{out} = (A \cdot B) + C_{in} \cdot (A \oplus B) = AB + AC_{in} + BC_{in}
-  $$
+```math
+S = A \oplus B \oplus C_{in}, \quad C_{out} = (A \cdot B) + C_{in} \cdot (A \oplus B) = AB + AC_{in} + BC_{in}
+```
 
 #### Verilog实现
 
@@ -417,16 +442,16 @@ endmodule
 - **行波进位加法器（RCA）** ：将 $N$ 个全加器串行级联，低位进位逐级传向高位。结构简单、面积小，但进位关键路径延迟随位宽呈 $O(N)$ 线性增长。
 - **超前进位加法器（CLA）** ：为每一位定义进位生成信号 $G_i = A_i \cdot B_i$ 与进位传播信号 $P_i = A_i \oplus B_i$ ，则进位递推式 $C_{i+1} = G_i + P_i C_i$ 可并行展开为仅依赖 $G$ 、 $P$ 和 $C_0$ 的两级组合表达式：
 
-  $$
-  \begin{aligned}
-  C_1 &= G_0 + P_0 C_0 \\
-  C_2 &= G_1 + P_1 G_0 + P_1 P_0 C_0 \\
-  C_3 &= G_2 + P_2 G_1 + P_2 P_1 G_0 + P_2 P_1 P_0 C_0 \\
-  C_4 &= G_3 + P_3 G_2 + P_3 P_2 G_1 + P_3 P_2 P_1 G_0 + P_3 P_2 P_1 P_0 C_0
-  \end{aligned}
-  $$
+```math
+\begin{aligned}
+C_1 &= G_0 + P_0 C_0 \\
+C_2 &= G_1 + P_1 G_0 + P_1 P_0 C_0 \\
+C_3 &= G_2 + P_2 G_1 + P_2 P_1 G_0 + P_2 P_1 P_0 C_0 \\
+C_4 &= G_3 + P_3 G_2 + P_3 P_2 G_1 + P_3 P_2 P_1 G_0 + P_3 P_2 P_1 P_0 C_0
+\end{aligned}
+```
 
-  最终各位和为 $S_i = P_i \oplus C_i$ 。对于更宽位宽，因单级扇入受限，可定义4位块级成组生成与成组传播信号 $G^* = G_3 + P_3 G_2 + P_3 P_2 G_1 + P_3 P_2 P_1 G_0$ 、 $P^* = P_3 P_2 P_1 P_0$ （满足 $C_4 = G^* + P^* C_0$ ），构建多级树状 CLA，将延迟压缩至 $O(\log N)$ 。
+最终各位和为 $S_i = P_i \oplus C_i$ 。对于更宽位宽，因单级扇入受限，可定义4位块级成组生成与成组传播信号 $G^{\ast} = G_3 + P_3 G_2 + P_3 P_2 G_1 + P_3 P_2 P_1 G_0$ 、 $P^{\ast} = P_3 P_2 P_1 P_0$ （满足 $C_4 = G^{\ast} + P^{\ast} C_0$ ），构建多级树状 CLA，将延迟压缩至 $O(\log N)$ 。
 
 #### Verilog实现
 
@@ -490,9 +515,9 @@ endmodule
 
 **数值比较器** 比较两个 $N$ 位无符号二进制数 $A$ 、 $B$ 的大小，输出大于（`gt`）、等于（`eq`）和小于（`lt`）三个互斥标志。硬件上从最高位向最低位逐位判别：高位不同即决定大小，高位相等则继续比较次高位；全部位均相等时`eq`有效。记第 $i$ 位同或相等信号为 $E_i = A_i \odot B_i$ ，则逻辑表达式为：
 
-$$
+```math
 E = \prod_{i=0}^{N-1} E_i, \quad G = \sum_{i=0}^{N-1} \left( A_i \overline{B_i} \prod_{k=i+1}^{N-1} E_k \right), \quad L = \overline{G + E}
-$$
+```
 
 #### Verilog实现
 
@@ -518,9 +543,9 @@ endmodule
 
 **桶形移位器** 由 $m = \log_2 N$ 级2选1多路选择器阵列级联而成，将移位量表示为二进制权重之和：
 
-$$
+```math
 \text{shamt} = \sum_{k=0}^{m-1} \text{shamt}[k] \cdot 2^k
-$$
+```
 
 第 $k$ 级根据`shamt[k]`决定是否执行 $2^k$ 位移动，从而在单周期 $O(\log N)$ 级组合逻辑内完成任意位移量的逻辑左移（SLL）、逻辑右移（SRL）或算术右移（SRA，右移高位补符号位）。
 
@@ -567,15 +592,15 @@ endmodule
 
 - **偶校验位** ：附带校验位后总`1`数为偶数，即：
 
-  $$
-  P_{even} = \bigoplus_{i=0}^{W-1} D_i
-  $$
+```math
+P_{even} = \bigoplus_{i=0}^{W-1} D_i
+```
 
 - **奇校验位** ：附带校验位后总`1`数为奇数，即：
 
-  $$
-  P_{odd} = \overline{\bigoplus_{i=0}^{W-1} D_i}
-  $$
+```math
+P_{odd} = \overline{\bigoplus_{i=0}^{W-1} D_i}
+```
 
 接收端对数据位与校验位整体再做一次按位异或即可校验是否发生奇数位翻转。
 
@@ -600,17 +625,17 @@ endmodule
 
 **二进制码与格雷码转换器** 用于在自然二进制码与格雷码之间互转。格雷码是单位距离码，任意相邻数值之间仅翻转1比特，常用于跨时钟域传输指针以消除多比特同时翻转导致的采错风险：
 
-- **二进制转格雷码** ：最高位保持不变，其余各位与更高一位异或：
+- **二进制转格雷码** ：最高位保持不变，其余各位与更高一位异或（整体可写为 $G = B \oplus (B \gg 1)$ ）：
 
-  $$
-  G_{W-1} = B_{W-1}, \quad G_i = B_{i+1} \oplus B_i \ (0 \le i \le W-2), \quad \text{即 } G = B \oplus (B \gg 1)
-  $$
+```math
+G_{W-1} = B_{W-1}, \quad G_i = B_{i+1} \oplus B_i \ (0 \le i \le W-2)
+```
 
 - **格雷码转二进制** ：最高位保持不变，其余各位满足 $B_i = B_{i+1} \oplus G_i$ ，展开后等价于高位前缀异或：
 
-  $$
-  B_i = \bigoplus_{k=i}^{W-1} G_k
-  $$
+```math
+B_i = \bigoplus_{k=i}^{W-1} G_k
+```
 
 #### Verilog实现
 
@@ -711,9 +736,9 @@ endmodule
 
 **固定优先级仲裁器** 从多路并发请求`req`中按预设优先序选出唯一一路生成独热授权信号`grant`。若设定最低位`req[0]`优先级最高，利用补码性质：
 
-$$
+```math
 \text{grant} = \text{req} \ \& \ (\sim\text{req} + 1)
-$$
+```
 
 `~req + 1`会将最低位`1`以下（含该位）取反后进位恢复该位为`1`、更高位保持取反，与原`req`按位与后恰好仅保留最低有效请求位。
 
@@ -745,11 +770,12 @@ endmodule
 - **驱动方程（激励方程）** ： $\mathbf{Z} = H(\mathbf{X}, \mathbf{Q}^n)$
 - **状态方程（次态方程）** ：将驱动方程代入各触发器的特性方程得到：
 
-  $$
-  \mathbf{Q}^{n+1} = G(\mathbf{X}, \mathbf{Q}^n)
-  $$
+```math
+\mathbf{Q}^{n+1} = G(\mathbf{X}, \mathbf{Q}^n)
+```
 
 - **输出方程** ：按输出依赖关系划分为两类经典模型：
+
   - **Mealy 型** ： $\mathbf{Y} = F(\mathbf{X}, \mathbf{Q}^n)$ ，输出同时依赖现态与当前输入，响应快但易受输入毛刺直接穿透影响。
   - **Moore 型** ： $\mathbf{Y} = F(\mathbf{Q}^n)$ ，输出仅依赖现态，输出同步稳定但往往需要更多状态数。
 
@@ -782,21 +808,21 @@ endmodule
 
 #### 常见触发器特性方程与激励表
 
-| 触发器类型 | 特性方程 $Q^{n+1}$ | 约束条件 | 功能要点 |
-| :--- | :--- | :--- | :--- |
-| SR 触发器 | $Q^{n+1} = S + \overline{R}Q^n$ | $S \cdot R = 0$ | `00`保持、`01`置0、`10`置1、`11`禁止/不定态 |
-| D 触发器 | $Q^{n+1} = D$ | 无 | 无约束，次态直接跟随输入 $D$ |
-| JK 触发器 | $Q^{n+1} = J\overline{Q^n} + \overline{K}Q^n$ | 无 | `00`保持、`01`置0、`10`置1、`11`翻转（ $\overline{Q^n}$ ） |
-| T 触发器 | $Q^{n+1} = T \oplus Q^n = T\overline{Q^n} + \overline{T}Q^n$ | 无 | `0`保持、`1`翻转；恒令 $T=1$ 得 $T'$ 触发器（二分频） |
+| 触发器类型 | 特性方程 $Q^{n+1}$                                           | 约束条件          | 功能要点                                                             |
+| :--------- | :------------------------------------------------------------- | :---------------- | :------------------------------------------------------------------- |
+| SR 触发器  | $Q^{n+1} = S + \overline{R}Q^n$                              | $S \cdot R = 0$ | `00`保持、`01`置0、`10`置1、`11`禁止/不定态                  |
+| D 触发器   | $Q^{n+1} = D$                                                | 无                | 无约束，次态直接跟随输入 $D$                                       |
+| JK 触发器  | $Q^{n+1} = J\overline{Q^n} + \overline{K}Q^n$                | 无                | `00`保持、`01`置0、`10`置1、`11`翻转（ $\overline{Q^n}$ ） |
+| T 触发器   | $Q^{n+1} = T \oplus Q^n = T\overline{Q^n} + \overline{T}Q^n$ | 无                | `0`保持、`1`翻转；恒令 $T=1$ 得 $T'$ 触发器（二分频）        |
 
 时序电路设计中由状态跳变 $Q^n \to Q^{n+1}$ 反推驱动输入所需的 **激励表（Excitation Table）** 如下（ $\times$ 表示无关项）：
 
-| 现态 $Q^n$ | 次态 $Q^{n+1}$ | $D$ | $J$ | $K$ | $T$ | $S$ | $R$ |
-| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `0` | `0` | `0` | `0` | $\times$ | `0` | `0` | $\times$ |
-| `0` | `1` | `1` | `1` | $\times$ | `1` | `1` | `0` |
-| `1` | `0` | `0` | $\times$ | `1` | `1` | `0` | `1` |
-| `1` | `1` | `1` | $\times$ | `0` | `0` | $\times$ | `0` |
+| 现态 $Q^n$ | 次态 $Q^{n+1}$ | $D$ |   $J$   |   $K$   | $T$ |   $S$   |   $R$   |
+| :----------: | :--------------: | :---: | :--------: | :--------: | :---: | :--------: | :--------: |
+|    `0`    |      `0`      | `0` |   `0`   | $\times$ | `0` |   `0`   | $\times$ |
+|    `0`    |      `1`      | `1` |   `1`   | $\times$ | `1` |   `1`   |   `0`   |
+|    `1`    |      `0`      | `0` | $\times$ |   `1`   | `1` |   `0`   |   `1`   |
+|    `1`    |      `1`      | `1` | $\times$ |   `0`   | `0` | $\times$ |   `0`   |
 
 - **触发器功能转换公式** （比较目标与已有触发器的特性方程即可得到）：
   - 用 **D 触发器** 实现 JK、T 触发器： $D = J\overline{Q} + \overline{K}Q$ ， $D = T \oplus Q$ 。
@@ -813,43 +839,43 @@ endmodule
 - **时钟到输出延迟（Clock-to-Q）** ：时钟沿触发至输出 $Q$ 稳定的最大延迟记为 $t_{pcq}$ ，最早开始变化的最小延迟记为 $t_{ccq}$ 。
 - **时钟偏斜（Clock Skew，$t_{skew}$ ）** ：同一时钟沿到达捕获触发器与发射触发器的时间差：
 
-  $$
-  t_{skew} = t_{clk,\text{capture}} - t_{clk,\text{launch}}
-  $$
+```math
+t_{skew} = t_{clk,\text{capture}} - t_{clk,\text{launch}}
+```
 
 - **时钟抖动（Clock Jitter，$t_{jitter}$ ）** ：实际时钟周期相对理想周期的随机不确定偏差。
 
 为确保数据被正确采样，路径必须同时满足 **建立时间约束** 和 **保持时间约束** ：
 
-1. **建立时间约束** （发射沿发出的数据必须在下一个捕获沿减去 $t_{su}$ 前到达并稳定）：
+**1. 建立时间约束** （发射沿发出的数据必须在下一个捕获沿减去 $t_{su}$ 前到达并稳定）：
 
-   $$
-   T_{clk} + t_{skew} \ge t_{pcq} + t_{pd,\text{comb}} + t_{su} + t_{jitter}
-   $$
+```math
+T_{clk} + t_{skew} \ge t_{pcq} + t_{pd,\text{comb}} + t_{su} + t_{jitter}
+```
 
-   由此确定电路的最小允许时钟周期与 **最高工作频率** $f_{max}$ ：
+由此确定电路的最小允许时钟周期与 **最高工作频率** $f_{max}$ ：
 
-   $$
-   f_{max} = \frac{1}{T_{clk,\min}} = \frac{1}{t_{pcq} + t_{pd,\text{comb}} + t_{su} + t_{jitter} - t_{skew}}
-   $$
+```math
+f_{max} = \frac{1}{T_{clk,\min}} = \frac{1}{t_{pcq} + t_{pd,\text{comb}} + t_{su} + t_{jitter} - t_{skew}}
+```
 
-   *修复建立时间违例的常用方法* ：降低时钟频率、插入流水线寄存器拆分关键路径组合逻辑、逻辑优化减少门级数、寄存器重定时（Retiming）、换用更快的单元库。
+*修复建立时间违例的常用方法* ：降低时钟频率、插入流水线寄存器拆分关键路径组合逻辑、逻辑优化减少门级数、寄存器重定时（Retiming）、换用更快的单元库。
 
-2. **保持时间约束** （同一时钟沿新发射的数据不能过早到达而覆盖捕获触发器正在采样的旧数据）：
+**2. 保持时间约束** （同一时钟沿新发射的数据不能过早到达而覆盖捕获触发器正在采样的旧数据）：
 
-   $$
-   t_{ccq} + t_{cd,\text{comb}} \ge t_h + t_{skew}
-   $$
+```math
+t_{ccq} + t_{cd,\text{comb}} \ge t_h + t_{skew}
+```
 
-   *关键结论* ：保持时间约束 **与时钟周期 $T_{clk}$ 无关** ，一旦发生保持时间违例无法通过降频修复，必须在最短路径中插入缓冲器（Buffer）增加延迟或减小正时钟偏斜。
+*关键结论* ：保持时间约束 **与时钟周期 $T_{clk}$ 无关** ，一旦发生保持时间违例无法通过降频修复，必须在最短路径中插入缓冲器（Buffer）增加延迟或减小正时钟偏斜。
 
 #### 亚稳态与跨时钟域（Metastability & CDC）
 
 当异步输入信号在触发器的建立/保持时间窗口内发生跳变时，触发器可能进入介于逻辑`0`和`1`之间的 **亚稳态（Metastability）** ，输出需经历一段随机恢复时间才能收敛至稳定态。系统的抗亚稳态可靠性由 **平均无故障时间（MTBF）** 衡量：
 
-$$
+```math
 \text{MTBF} = \frac{e^{t_{res} / \tau}}{T_0 \cdot f_{clk} \cdot f_{data}}
-$$
+```
 
 其中 $t_{res}$ 为留给亚稳态恢复的裕量时间（两级同步器中约为 $T_{clk} - t_{pcq} - t_{su}$ ）， $\tau$ 与 $T_0$ 为与触发器工艺相关的常数， $f_{clk}$ 为目的时钟频率， $f_{data}$ 为异步输入跳变频率。
 
@@ -1028,9 +1054,9 @@ endmodule
 
 **同步计数器** 在使能有效时，每个时钟上升沿按固定步长递增（或递减）。模 $N$ （进制为 $N$ ）计数器从`0`计至`N-1`后在下一拍回零，并在计满且使能有效时产生进位标志`carry`，其所需最少触发器位数满足：
 
-$$
+```math
 W \ge \lceil \log_2 N \rceil
-$$
+```
 
 （注：由 $n$ 级移位寄存器构成的环形计数器有效模数为 $n$ ，而将末级反相反馈至首级的扭环形/Johnson 计数器有效模数为 $2n$ 。）同步计数器广泛用于定时、分频与地址递增。
 
@@ -1383,13 +1409,11 @@ endmodule
 2. **读域判空** ：读指针次态格雷码与同步后的写指针格雷码完全相等（`rgray_next == wgray_sync2`）。
 3. **写域判满** ：由于格雷码镜像对称特性，写指针领先读指针一圈时对应格雷码的最高两位均取反、其余低位相等（`wgray_next == {~rgray_sync2[AW:AW-1], rgray_sync2[AW-2:0]}`）。
 4. 跨时钟域同步延迟会使空满标志趋于保守（“假满”或“假空”），但不会导致上溢或下溢。
-5. **最小深度估算** ：在写时钟 $f_w$ 、读时钟 $f_r$ （背靠背最坏突发写入 $B$ 个数据时，写时间 $T_w = B / f_w$ ，期间最多读出 $\lfloor T_w \cdot f_r \rfloor$ 个数据）下，所需最小 FIFO 深度近似满足：
+5. **最小深度估算** ：在写时钟 $f_w$ 、读时钟 $f_r$ （背靠背最坏突发写入 $B$ 个数据时，写时间 $T_w = B / f_w$ ，期间最多读出 $\lfloor T_w \cdot f_r \rfloor$ 个数据）下，所需最小 FIFO 深度近似满足（工程中再向上取最近的 $2^{AW}$ ）：
 
-   $$
-   D_{\min} \ge B - \left\lfloor \frac{B \cdot f_r}{f_w} \right\rfloor
-   $$
-
-   工程中再向上取最近的 $2^{AW}$ 。
+```math
+D_{\min} \ge B - \left\lfloor \frac{B \cdot f_r}{f_w} \right\rfloor
+```
 
 #### Verilog实现
 
