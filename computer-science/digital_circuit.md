@@ -460,7 +460,7 @@ endmodule
 **固定优先级仲裁器** 从多路并发请求`req`中按预设优先序选出唯一一路生成独热授权信号`grant`。若设定最低位`req[0]`优先级最高，利用补码性质：
 
 $$
-\text{grant} = \text{req} \ \& \ (\sim\text{req} + 1)
+\text{grant} = \text{req} \land (\sim\text{req} + 1)
 $$
 
 `~req + 1`会将最低位`1`以下（含该位）取反后进位恢复该位为`1`、更高位保持取反，与原`req`按位与后恰好仅保留最低有效请求位。
