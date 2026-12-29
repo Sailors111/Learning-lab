@@ -203,17 +203,17 @@ TL-C在消息 `param` 字段中显式编码权限变化，共四类（协议线�
     [Nothing]                           [Trunk]                          [Tip, dirty]
         |                                  |                                  |
         |--- A: AcquireBlock(NtoT, src) -->|                                  |
-        |                                  | (分配MSHR, 查目录知Core1持T)     |
+        |                                  | (分配MSHR, 查目录知Core1持T)      |
         |                                  |--- B: ProbeBlock(toN) ---------->|
         |                                  |                                  | (查本地Tag命中脏块,
         |                                  |                                  |  状态置为 Nothing)
         |                                  |<-- C: ProbeAckData(TtoN, data) --|
-        |                                  | (更新L2数据/目录, 分配sink)      |
+        |                                  | (更新L2数据/目录, 分配sink)       |
         |<-- D: GrantData(toT, data, sink)-|                                  |
-   (写入L1, 置为Tip)                       |                                  |
+   (写入L1, 置为Tip)                        |                                  |
         |--- E: GrantAck(sink) ----------->|                                  |
-        |                                  | (释放MSHR, 事务串行化完成)       |
-     [Tip]                              [Trunk]                           [Nothing]
+        |                                  | (释放MSHR, 事务串行化完成)         |
+     [Tip]                              [Trunk]                            [Nothing]
 ```
 
 *注：若Core 0原本已持有只读副本（ `Branch` ），且Core 1也持有 `Branch` ，则Core 0只需发 `A: AcquirePerm(BtoT)` ；L2向Core 1发 `B: ProbePerm(toN)` 令其失效并收到 `C: ProbeAck(BtoN)` 后，向Core 0返回不含数据的 `D: Grant(toT, sink)` ，最后Core 0回 `E: GrantAck(sink)` 即可，全程零数据块搬运。*
@@ -226,12 +226,12 @@ TL-C在消息 `param` 字段中显式编码权限变化，共四类（协议线�
   Core 0 (Client)                L2 / Directory (Manager)
    [Tip, dirty]                         [Trunk]
         |                                  |
-   (本地置为Nothing)                       |
+   (本地置为Nothing)                        |
         |--- C: ReleaseData(TtoN, data) -->|
         |                                  | (写入L2, 目录收回Core0权限,
         |                                  |  L2状态恢复为Tip)
         |<-- D: ReleaseAck(src) -----------|
-   (释放本地写回缓冲)                      |
+   (释放本地写回缓冲)                       |
     [Nothing]                            [Tip]
 ```
 
