@@ -1,6 +1,6 @@
 # Cache微架构、虚拟内存与访存引擎
 
-> 本文梳理处理器存储层次与核内访存子系统的核心理论，按 **“Cache基础原理 → 虚拟内存与VIPT协同 → 高性能与多级Cache → 乱序访存引擎（LSU）”** 四层递进展开，聚焦“核心瓶颈 → 硬件结构与工作机制 → 设计权衡与边界坑点”。多核一致性协议与内存一致性模型见规划卷 `06_coherence_and_memory_model.md` ，片上总线协议见 [07_tilelink_and_noc.md](07_tilelink_and_noc.md) 。
+> 本文梳理处理器存储层次与核内访存子系统的核心理论，按 **“Cache基础原理 → 虚拟内存与VIPT协同 → 高性能与多级Cache → 乱序访存引擎（LSU）”** 四层递进展开，聚焦“核心瓶颈 → 硬件结构与工作机制 → 设计权衡与边界坑点”。
 
 ## 目录
 
@@ -33,11 +33,11 @@ $$
 对于总容量为 $C$ 、缓存行大小为 $B = 2^b$ 字节、组数为 $S = 2^s$ 组、相联度（路数）为 $W$ 的组相联Cache，满足容量关系 $C = S \times W \times B$ 。设物理地址位宽为 $A$ ，地址按位切分为三段，其中 Tag 位宽为 $A - s - b$ ：
 
 ```text
-  MSB                                                          LSB
- +-----------------------------+------------------+---------------+
- |     Tag (A - s - b bits)    |  Index (s bits)  | Offset (b bit)|
- +-----------------------------+------------------+---------------+
-          唯一标识目标块            定位唯一组(Set)     块内字节偏移
+  MSB                                                           LSB
+ +-----------------------------+------------------+----------------+
+ |     Tag (A - s - b bits)    |  Index (s bits)  | Offset (b bits)|
+ +-----------------------------+------------------+----------------+
+        Match Target Line        Select Set(0..S-1)  Byte in Line
 ```
 
 > **算例** ：40位物理地址下的 32KB、8-Way、64B行 Cache， $b = 6$ （ $2^6 = 64$ ），组数 $S = 32\text{KB} / (8 \times 64\text{B}) = 64 \Rightarrow s = 6$ ，因此地址切分为 `Tag[39:12]`（28位）、`Index[11:6]`（6位）、`Offset[5:0]`（6位）。
@@ -63,7 +63,7 @@ $$
           +-------------------------+      |        +----------------------+
           |                                v                               |
           |          +-------------------------------------------+         |
-          |          |            Index 译码定位 Set             |         |
+          |          |        Index Decode -> Select Set         |         |
           |          +---------------------+---------------------+         |
           |                                |                               |
           |            +-------------------+-------------------+           |
@@ -74,12 +74,12 @@ $$
           |  | (V, D/State, Tag) |                   |   (Cache Lines)   | |
           |  +---------+---------+                   +---------+---------+ |
           |            |                                       |           |
-          +----> [ W路比较器 & Valid检查 ]                     |           |
+          +---> [ W-Way Tag Compare & Valid ]                  |           |
                        |                                       v           |
                        +------> Way Hit (One-Hot) ------> [ Way MUX ]      |
-                       |            (全0 -> Miss)              |           |
+                       |          (All 0 -> Miss)              |           |
                        v                                       v           v
-                   Cache Miss                         [ 块内字/双字选择 MUX ]
+                   Cache Miss                       [ Offset Byte/Word MUX ]
                                                                |
                                                                v
                                                            Read Data
@@ -172,9 +172,9 @@ $$
                         +--------> L0 PTE            |
                                        |             |
                                        v             v
-                            +------------------+--------------------+
-  Physical Address (56b):   |    PPN (44b)     | Page Offset (12b)  |
-                            +------------------+--------------------+
+                           +---------------+--------------------+
+  Physical Address (56b):  |   PPN (44b)   | Page Offset (12b)  |
+                           +---------------+--------------------+
 ```
 
 - **大页（Superpage）的价值** ：中间级叶子PTE不仅缩短遍历步数，还让单个TLB表项即可覆盖2MB或1GB连续空间，成百倍提升 **TLB覆盖范围（TLB Reach）** ，显著降低大数据/数据库负载的TLB缺失率。
@@ -233,22 +233,22 @@ $$
 2. **物理校验阶段** ：L1 TLB输出物理页号 `PPN` 构成物理Tag，与刚才读出的 $W$ 路物理Tag并行比对，选出唯一命中的Way并输出目标字。
 
 ```text
-  Virtual Address（图示为 s + b = p 的典型免别名情形，物理Tag恰等于PPN）:
- +-----------------------------+-------------------+---------------+
- |         VPN (虚页号)        |   Index (s bits)  | Offset (b bit)|
- +--------------+--------------+---------+---------+-------+-------+
-                |              |<------ Page Offset (p bits) ----->|
+  Virtual Address (alias-free case s + b = p, where Physical Tag == PPN):
+ +-----------------------------+-------------------+----------------+
+ |            VPN              |   Index (s bits)  | Offset (b bits)|
+ +--------------+--------------+---------+---------+-------+--------+
+                |              |<------ Page Offset (p bits) ------>|
                 |                        |                 |
                 v                        v                 |
         +---------------+      +-------------------+       |
         |    L1 TLB     |      | Cache Tag & Data  |       |
         +-------+-------+      +---------+---------+       |
-                |               (并行读出)|                 |
+                |            (Parallel)  |                 |
                 v                        v                 |
-            PPN (物理页号) -----> [ 物理Tag比较器 ]          |
+               PPN -----------> [ Physical Tag Cmp ]       |
                                          |                 |
                                          v                 v
-                                    Way Hit ---> [ Way MUX & 块内选字 ]
+                                    Way Hit ---> [ Way MUX & Word Sel ]
 ```
 
 > **Tag位宽细节** ：若 $s + b < p$ （例如每路2KB、4KB页），物理Tag除了 `PPN` 外还包含页内偏移的高位；若 $s + b > p$ （Index借用了 `VPN` 低位），物理Tag仍须保存 **完整 `PPN`** （不能省去与Index重叠的位），否则不同 `PPN` 落入同一虚拟Index时会发生假命中。
@@ -297,26 +297,27 @@ $$
    - **一致性竞态** ：若MSHR在途等待期间收到下级针对同一块的远端 **Probe/Snoop** ，必须按协议阻塞或延迟响应，避免与未完成的Grant/Refill产生状态竞态（详见 [07_tilelink_and_noc.md](07_tilelink_and_noc.md) ）。
 
 ```text
-  L1 Tag查表缺失（先查Writeback Buffer防读旧值）
+  L1 Tag Miss (Check Writeback Buffer first to avoid stale data)
         |
         v
-  +-------------------------------------------------------------------+
-  |                         MSHR Table                                |
-  |  Entry 0: [Valid | Block Addr | TxID=0 | State=WAIT_GRANT]        |
-  |             +--> Sub-entry 0: Load  #3 (off=0x04, dst=P12)        |
-  |             +--> Sub-entry 1: Load  #7 (off=0x18, dst=P19) [合并] |
-  |  Entry 1: [Valid | Block Addr | TxID=1 | State=WAIT_GRANT]        |
-  |             +--> Sub-entry 0: Store #9 (off=0x20, mask, wdata)    |
-  +------------------------------+------------------------------------+
-                                 |
-      Primary Miss (新块地址)    |  Secondary Miss (命中已有Entry块地址)
-    分配Entry -> 发下级总线请求  |  仅追加Sub-entry，不重复发总线请求
-   (如 TileLink A 通道 Acquire)  |
-                                 v
-                     下级互连 / L2 Cache（如 TileLink A/D）
-                                 |
-         按 TxID 返回数据 (GrantData) -> 关键字优先转发 -> 驱逐脏Victim
-         -> 回填 L1 Tag/Data -> 唤醒全部 Sub-entry -> 释放 Entry
+  +--------------------------------------------------------------------+
+  |                            MSHR Table                              |
+  |  Entry 0: [Valid | Block Addr | TxID=0 | State=WAIT_GRANT]         |
+  |             +--> Sub-entry 0: Load  #3 (off=0x04, dst=P12)         |
+  |             +--> Sub-entry 1: Load  #7 (off=0x18, dst=P19) [Merge] |
+  |  Entry 1: [Valid | Block Addr | TxID=1 | State=WAIT_GRANT]         |
+  |             +--> Sub-entry 0: Store #9 (off=0x20, mask, wdata)     |
+  +---------------------------------+----------------------------------+
+                                    |
+     Primary Miss (New Block Addr)  |  Secondary Miss (Hit MSHR Entry)
+     Alloc Entry -> Send L2 Request |  Append Sub-entry only (No Bus Req)
+     (e.g. TileLink A: Acquire)     |
+                                    v
+                       Lower Interconnect / L2 Cache
+                                    |
+     Data Return by TxID (GrantData) -> Critical Word First Forward
+     -> Evict Dirty Victim (to WBB) -> Refill L1 Tag/Data
+     -> Wakeup All Sub-entries -> Free MSHR Entry
 ```
 
 ### 3.2 多Bank交织与并发访问
@@ -381,25 +382,25 @@ $$
 **核内LSU队列与下级Cache缓冲的拓扑边界** ：LQ/SQ/SB服务于 **核内单条指令（1B~8B/向量，维护程序序与推测回滚）** ，位于后端与L1 DCache之间；MSHR/Writeback Buffer服务于 **缓存行（64B，维护总线事务与脏行驱逐）** ，位于L1 DCache与L2之间，二者层次截然不同：
 
 ```text
-  OoO 后端（Rename / Issue Queue / ROB / AGU）
+  OoO Backend (Rename / Issue Queue / ROB / AGU)
          |  译码分派按程序序入队，退休按序提交
          v
-  +----------------------------------------------------+
-  |  LSU（核内访存引擎：面向单条指令与程序序）         |
-  |  - Load Queue (LQ)   ：追踪所有在途、未提交 Load   |
-  |  - Store Queue (SQ)  ：追踪所有在途、未提交 Store  |
-  |  - Store Buffer (SB) ：暂存已提交、待写 L1 的 Store|
-  +-------------------------+--------------------------+
-                            |  指令级访存 / 转发 / 排空写
-                            v
-  +----------------------------------------------------+
-  |  L1 DCache（面向 64B 缓存行与总线事务）            |
-  |  - MSHR              ：追踪发往 L2 的在途缺失行    |
-  |  - Writeback Buffer  ：暂存驱逐到 L2 的脏缓存行    |
-  +-------------------------+--------------------------+
-                            |  TileLink / 片上互连
-                            v
-                     L2 Cache / LLC
+  +----------------------------------------------------------+
+  |  LSU (In-Core: Per-Instruction & Program Order)          |
+  |  - Load Queue (LQ)   : Track in-flight, uncommitted Load |
+  |  - Store Queue (SQ)  : Track in-flight, uncommitted Store|
+  |  - Store Buffer (SB) : Hold committed Store draining->L1 |
+  +----------------------------+-----------------------------+
+                               |  指令级访存 / 转发 / 排空写
+                               v
+  +----------------------------------------------------------+
+  |  L1 DCache (64B Cache-Line & Bus Transaction Level)      |
+  |  - MSHR              : Track outstanding L2 miss lines   |
+  |  - Writeback Buffer  : Hold evicted dirty lines -> L2    |
+  +----------------------------+-----------------------------+
+                               |  TileLink / 片上互连
+                               v
+                        L2 Cache / LLC
 ```
 
 ### 4.2 LQ、SQ与Store Buffer的组织及生命周期
@@ -459,20 +460,20 @@ LSU的核心数据结构由三部分组成（工程上常把 **SQ与SB合并为�
 下面将全篇四章的所有核心部件（LSU队列、DTLB/PTW、VIPT L1 DCache、MSHR、Writeback Buffer、L2）串联为一条完整的端到端访存通路：
 
 ```text
-  [Load 端到端流水]
-  Dispatch(入LQ) -> AGU(算VA) -+-> L1 DTLB (VPN->PPN; Miss->STLB/PWC/PTW) -+
-                               +-> VIPT L1D (VA Index 并行读 Tag/Data) ----+-> 物理Tag比对
-                               +-> SQ/SB (年龄优先转发匹配) ---------------+        |
-                                                                                    v
-    * Hit / 转发成功 -> 转发覆盖或字节合并 -> 写回 PRF 唤醒消费者 -> ROB 队头无违例 Commit 释放 LQ
-    * L1 Miss        -> 查 Writeback Buffer -> 分配/合并 MSHR -> L2 返回按 TxID 回填并唤醒 Load
+  [Load Pipeline]
+  Dispatch (LQ) -> AGU (VA) -+-> L1 DTLB (VPN->PPN; Miss->STLB/PWC/PTW) --+
+                             +-> VIPT L1D (VA Index: Read Tag & Data) ----+-> Phys Tag Cmp
+                             +-> SQ / SB  (Age-Priority Forward Match) ---+        |
+                                                                                   v
+    * Hit / Forward : Forward override or byte merge -> Write PRF & Wakeup -> ROB Commit (Free LQ)
+    * L1 Miss       : Check WBB -> Alloc/Merge MSHR -> L2 Return by TxID -> Refill & Wakeup Load
 
-  [Store 端到端流水]
-  Dispatch(入SQ) -+-> STA: AGU(算VA) -> L1 DTLB(译PA) -> 填入SQ并反查LQ
-                  |                                      (命中更年轻已执行Load -> 触发违例冲刷重放)
-                  +-> STD: 源数据就绪 -> 填入SQ写数据与字节掩码
-                               |
-                               v
-    ROB 队头无异常 Commit -> 移交 Store Buffer (SB，可写合并并参与后续 Load 转发)
-                          -> 后台两阶段写入 L1 DCache (写Miss走MSHR；脏行驱逐入 Writeback Buffer -> L2)
+  [Store Pipeline]
+  Dispatch (SQ) -+-> STA: AGU (VA) -> L1 DTLB (PA) -> Fill SQ & Snoop LQ (Detect RAW Violation)
+                 |
+                 +-> STD: Src Data Ready -----------> Fill SQ Data & Byte Mask
+                                  |
+                                  v
+    ROB Commit -> Move to Store Buffer (SB: Write Combining & Load Forward)
+               -> Background 2-Stage Write to L1D (Miss via MSHR; Dirty Victim -> WBB -> L2)
 ```
