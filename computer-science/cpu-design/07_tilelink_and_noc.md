@@ -1,49 +1,39 @@
-# TileLink协议与片上互连
+# TileLink协议原理
 
-> 本文围绕TileLink片上互连协议（以TileLink Specification 1.8.1为基准）梳理其核心原理，重点涵盖协议分层、五通道与无死锁设计、突发与事务追踪机制、TL-C权限树一致性模型及典型交互时序。片上网络（NoC）通用拓扑与路由原理留待后续按需补充。
+> 本文基于 **TileLink Specification 1.8.1** 梳理片上互连协议的核心原理，按 **“协议定位与架构基石 → 传输机制与消息语义 → TL-C权限树一致性模型 → 典型事务、竞态与AXI对比”** 四章递进展开，聚焦“核心问题 → 机制与状态转换 → 工程边界”。Cache与LSU微架构见 [05_cache_vm_and_lsu.md](05_cache_vm_and_lsu.md) ，片上网络（NoC）通用拓扑与路由原理留待后续按需补充。
 
 ## 目录
 
-- [1. TileLink定位与三级符合性层级](#1-tilelink定位与三级符合性层级)
-- [2. 五通道架构与无死锁原理](#2-五通道架构与无死锁原理)
-- [3. 传输规则、关键信号与事务追踪](#3-传输规则关键信号与事务追踪)
-- [4. 核心消息类型总览](#4-核心消息类型总览)
-- [5. TL-C缓存一致性：权限树与状态转换](#5-tl-c缓存一致性权限树与状态转换)
-- [6. 典型TL-C事务交互时序](#6-典型tl-c事务交互时序)
-- [7. 关键工程边界与AXI对比](#7-关键工程边界与axi对比)
+- [1. TileLink定位、角色与五通道无死锁架构](#1-tilelink定位角色与五通道无死锁架构)
+- [2. 传输规则、信号字段与消息体系](#2-传输规则信号字段与消息体系)
+- [3. TL-C缓存一致性：权限树与状态转换](#3-tl-c缓存一致性权限树与状态转换)
+- [4. 典型TL-C交互时序、并发竞态与AXI对比](#4-典型tl-c交互时序并发竞态与axi对比)
 
 ---
 
-## 1. TileLink定位与三级符合性层级
+## 1. TileLink定位、角色与五通道无死锁架构
 
-**TileLink** 是源自UC Berkeley与SiFive的开放片上互连标准，广泛用于RISC-V处理器生态（如Rocket Chip、BOOM、香山等）。与传统仅定义读写总线的协议不同，TileLink从设计之初就将 **多级树状缓存一致性** 纳入协议本身，使处理器核、多级Cache、DMA与外设能够在统一框架下互联。
+### 1.1 协议定位、角色与三级符合性层级
 
-### 1.1 基本角色
+**TileLink** 是源自UC Berkeley与SiFive的开放片上互连标准，广泛用于RISC-V处理器生态（如Rocket Chip、BOOM、香山等）。与传统先做非一致读写总线、再外挂一致性扩展的思路不同，TileLink从设计之初就将 **多级树状缓存一致性** 纳入协议本身，使处理器核、多级Cache、DMA与外设能够在统一框架下互联。
 
-TileLink链路两端严格区分两个角色：
+**链路角色与树状级联** ：TileLink接口严格区分两类节点：
 
-- **Client（主设备 / Master）** ：主动发起访存或获取缓存权限请求的一方，例如CPU核、L1 Cache、DMA引擎。
-- **Manager（从设备 / Slave）** ：管理特定地址空间并负责响应请求与维护一致性的一方，例如L2/LLC、内存控制器、外设控制器。
-- **级联特性** ：中间级缓存（如L2 Cache）同时扮演双重角色——面对L1时它是Manager，面对L3或主存时它是Client，从而天然构成树状存储层次。
+- **Client（主设备 / Master）** ：主动发起访存或缓存权限请求的一方，例如CPU核、L1 Cache、DMA引擎。
+- **Manager（从设备 / Slave）** ：管理特定物理地址区间、负责响应请求并维护该区间一致性的节点，例如L2/LLC、内存控制器、外设控制器。
+- **级联双重角色** ：中间级缓存（如L2 Cache）向上游L1表现为Manager，向下游L3或主存表现为Client。同一套接口逐级堆叠即可组成任意深度的树状存储层次，无需为每一层另起协议。
 
-### 1.2 三个递进符合性层级
+**三个递进符合性层级（ $\text{TL-UL} \subset \text{TL-UH} \subset \text{TL-C}$ ）** ：为了既不让简单外设背负一致性硬件代价，又能与高性能核无缝互联，TileLink按能力严格嵌套为三个子集，不同层级节点通过标准协议适配器（如 `TLFragmenter` / `TLWidthWidget` ）即可桥接：
 
-TileLink按功能复杂度划分为三个严格嵌套的层级（ $\text{TL-UL} \subset \text{TL-UH} \subset \text{TL-C}$ ），不同外设与核按需实现对应子集即可，通过标准桥接器即可互联：
+| 层级 | 全称 | 使用通道 | 核心能力 | 典型适用场景 |
+| :--- | :--- | :---: | :--- | :--- |
+| **TL-UL** | Uncached Lightweight | A、D | 非缓存单拍读写（ `Get` / `PutFullData` / `PutPartialData` ），不支持多拍Burst | 寄存器MMIO、低速外设、简单非一致取指 |
+| **TL-UH** | Uncached Heavyweight | A、D | 在TL-UL基础上增加 **多拍Burst** 、 **原子读改写** （ `ArithmeticData` / `LogicalData` ）与 **预取提示** （ `Intent` ） | DMA、加速器、需突发读写或原子的非缓存主设备 |
+| **TL-C** | Cached | A、B、C、D、E | 在TL-UH基础上引入 **完整缓存一致性** （权限获取、探测、授权、主动释放） | 多核L1 DCache、L2/L3一致性缓存层次 |
 
+### 1.2 五条独立单向通道
 
-| 层级      | 全称                 |   使用通道   | 核心能力                                                                                              | 典型适用场景                                |
-| :---------- | :--------------------- | :-------------: | :------------------------------------------------------------------------------------------------------ | :-------------------------------------------- |
-| **TL-UL** | Uncached Lightweight |     A、D     | 非缓存读写（ `Get` / `PutFullData` / `PutPartialData` ），不支持突发以外的复杂操作                    | 寄存器MMIO、低速外设、简单非一致取指        |
-| **TL-UH** | Uncached Heavyweight |     A、D     | 在TL-UL基础上增加 **原子读改写** （ `ArithmeticData` / `LogicalData` ）与 **预取提示** （ `Intent` ） | DMA、加速器、需原子操作或预取的非缓存主设备 |
-| **TL-C**  | Cached               | A、B、C、D、E | 在TL-UH基础上引入 **完整缓存一致性** （权限获取、探测、授权、释放）                                   | 多核L1 DCache、L2/L3一致性缓存层次          |
-
----
-
-## 2. 五通道架构与无死锁原理
-
-### 2.1 五条独立单向通道
-
-为了将不同阶段的消息物理隔离，TileLink在TL-C中定义了 **A、B、C、D、E五条相互独立的单向通道** ，每条通道均采用标准的 `valid` / `ready` 握手流控：
+为了把不同因果阶段的报文在物理缓冲上彻底隔离，TileLink在TL-C中定义了 **A、B、C、D、E五条相互独立的单向通道** ，每条通道均采用标准 `valid` / `ready` 握手流控：
 
 ```text
 +-------------------+                                    +-------------------+
@@ -59,15 +49,15 @@ TileLink按功能复杂度划分为三个严格嵌套的层级（ $\text{TL-UL} 
 
 - **A通道（Client → Manager）** ：发起普通读写、原子操作、预取提示，或发起缓存权限获取（ `AcquireBlock` / `AcquirePerm` ）。
 - **B通道（Manager → Client）** ：Manager向持有缓存副本的Client发送探测请求（ `ProbeBlock` / `ProbePerm` ），要求其降权或交出脏数据。
-- **C通道（Client → Manager）** ：响应B通道的探测（ `ProbeAck` / `ProbeAckData` ），或主动替换并释放缓存块（ `Release` / `ReleaseData` ）。
+- **C通道（Client → Manager）** ：响应B通道的探测（ `ProbeAck` / `ProbeAckData` ），或Client因缓存替换主动释放块（ `Release` / `ReleaseData` ）。
 - **D通道（Manager → Client）** ：返回A通道的读写/授权响应（ `AccessAck` / `AccessAckData` / `Grant` / `GrantData` ），或确认C通道的主动释放（ `ReleaseAck` ）。
-- **E通道（Client → Manager）** ：Client收到D通道 `Grant` 后回发最终确认（ `GrantAck` ），标志一次权限获取事务在Manager端彻底串行化完成。
+- **E通道（Client → Manager）** ：Client收到D通道 `Grant` / `GrantData` 后回发最终确认（ `GrantAck` ），标志一次权限获取事务在Manager端彻底串行化完成。
 
-### 2.2 通道优先级与协议级无死锁
+### 1.3 通道优先级与协议级无死锁原理
 
-在片上网络中，若多类消息共享缓冲或形成循环等待，极易发生死锁。例如：L2为处理Core 0的A通道请求，必须经B通道去Probe Core 1，Core 1必须经C通道回传数据，L2才能经D通道向Core 0发Grant，Core 0再经E通道回GrantAck释放L2槽位。
+**为什么必须拆成5条通道？** 考虑多核一次典型写缺失的因果链：Core 0在A通道发请求 → L2必须经B通道去Probe Core 1 → Core 1必须经C通道回传 `ProbeAckData` → L2才能经D通道给Core 0发 `GrantData` → Core 0再经E通道回 `GrantAck` 释放L2资源。如果这些报文共享同一个物理缓冲队列，满载的A通道新请求就会堵死C/D/E的回包路径，引发经典的 **请求-响应循环等待死锁** 。
 
-TileLink通过强制定义 **严格的通道依赖顺序与消费优先级** 从结构上消除死锁：
+TileLink通过强制定义 **严格的通道依赖顺序与消费优先级** ，将跨通道依赖约束为一张 **有向无环图（DAG）** ：
 
 ```text
 优先级由低到高（消息因果流向，构成无环图 DAG）：
@@ -76,94 +66,98 @@ TileLink通过强制定义 **严格的通道依赖顺序与消费优先级** 从
   低优先级                                                                    高优先级
 ```
 
-核心不变式为 **高优先级通道永远不得依赖或阻塞于低优先级通道** ：
+协议级无死锁的核心不变式是：**高优先级通道永远不得阻塞于低优先级通道的消费进度** ：
 
-1. **E通道最高** ：Manager必须能够无条件持续消费E通道的 `GrantAck` ，不依赖任何其他通道的发送空间。
-2. **逐级保证前向进展** ：因为E永远可排空，D通道的 `Grant` 最终总能完成；同理C永远不被B/A阻塞，B永远不被A阻塞。
-3. **无环等待（DAG）** ：任何节点内部（包括L1、Crossbar、L2）都必须保证处理高优先级通道所需缓冲与低优先级通道隔离，从而数学上杜绝跨通道协议死锁。
+1. **E通道最高且必可排空** ：Manager必须能够无条件持续消费E通道的 `GrantAck` ，其消费逻辑不得依赖A/B/C/D任何通道的发送空位；
+2. **D通道总能前向推进** ：因为Client收到D通道 `Grant` 后只需向最高优先级的E通道发单拍 `GrantAck` ，D通道不会永久反压；
+3. **逐级推导至A通道** ：同理，C通道的 `ProbeAck` / `Release` 最多等待D通道的 `ReleaseAck` 而不依赖B/A，B通道的 `Probe` 仅依赖C通道回包而不依赖A。只要每个节点（L1、Crossbar、L2）内部为五条通道维护独立缓冲，就能从数学上杜绝跨通道协议死锁。
 
 ---
 
-## 3. 传输规则、关键信号与事务追踪
+## 2. 传输规则、信号字段与消息体系
 
-### 3.1 握手规则、Beat与Burst
+### 2.1 握手规则、Beat与Burst及顺序语义
 
-- **Valid-Ready约束** ：发送端 `valid` 不得组合依赖于接收端 `ready` （防组合环）；一旦 `valid` 拉高且未握手，该拍的控制与数据信号必须保持稳定直到 `valid && ready` 成立。
-- **单拍（Beat）与突发（Burst）** ：设数据总线宽度为 $w$ 字节，单次事务访问大小为 $2^s$ 字节（ $s$ 即 `size` 字段）：
+- **Valid-Ready防组合环规则** ：发送端 `valid` 绝不得组合依赖于接收端 `ready` （避免互连两端形成组合逻辑死环）；一旦 `valid` 拉高且该拍未握手，本拍所有控制与数据信号必须保持稳定直到 `valid && ready` 成立。
+- **单拍（Beat）与突发（Burst）** ：设链路数据宽度为 $w$ 字节，单次事务访问总大小为 $2^s$ 字节（ $s$ 即 `size` 字段）：
   - 当 $2^s \le w$ 时，数据在1拍（Single-Beat）内传完；
-  - 当 $2^s > w$ 时，拆分为 $2^s / w$ 拍连续突发传输（Multi-Beat Burst）。
-- **自然对齐与不可交织** ：TileLink要求事务地址 `address` 必须按访问大小 $2^s$ 自然对齐（低 $s$ 位为0）；且同一条通道上，一个多拍Burst一旦发出第一拍，必须连续传完所有拍， **中间不允许插入其他事务的拍** （不同通道间可自由并行交织）。
+  - 当 $2^s > w$ 时，拆分为 $2^s / w$ 拍连续突发传输（Multi-Beat Burst，仅TL-UH/TL-C支持）；无论是否出现错误，突发消息一旦发出都必须传完约定的全部拍数。
+- **自然对齐与同通道不可交织** ：TileLink强制要求目标地址 `address` 按传输大小 $2^s$ **自然对齐** （低 $s$ 位为0），大幅精简Crossbar与Cache的拆分拼接逻辑。同一条通道上，一个多拍Burst一旦送出第一拍，必须连续送完其余各拍，**中间不允许插入其他事务的拍** （不同通道间可自由并行交织）。
+- **顺序与乱序语义** ：
+  - **不同 `source` 间允许乱序** ：Manager可根据DRAM/L2命中快慢乱序返回不同 `source` 的D通道响应，充分释放存储级并行（MLP）；
+  - **同一 `source` 内通常串行不重用** ：Client在收到某 `source` 对应的完整响应前不得复用该 `source` 编号（不同 `source` 对同一地址的并发请求由Client自身顺序约束或Manager串行化）。
 
-### 3.2 关键通用字段
+### 2.2 关键通用字段与错误语义
 
+| 信号字段 | 适用通道 | 含义与作用 |
+| :--- | :---: | :--- |
+| `opcode` | A、B、C、D | 消息操作码，决定事务语义及该消息是否携带数据负载 |
+| `param` | A、B、C、D | 子操作编码：原子操作类型、预取提示，或TL-C权限转换码（Grow/Cap/Shrink/Report） |
+| `size` | A、B、C、D | 传输总字节数的以2为底对数，实际字节数为 $2^{\text{size}}$ |
+| `source` | A、B、C、D | **Client端事务ID** ；Manager响应时原样回传，用于匹配多在途乱序响应（对应L1 MSHR槽号） |
+| `sink` | D、E | **Manager端事务ID** ；Manager发 `Grant` 时分配，Client经E通道 `GrantAck` 回传以释放Manager追踪槽 |
+| `address` | A、B、C | 按 $2^{\text{size}}$ 自然对齐的物理目标地址 |
+| `mask` | A、B | 字节有效掩码（位宽 $w$ 比特），用于 `PutPartialData` 或子字访存 |
+| `data` | A、B、C、D | 传输数据负载（位宽 $8w$ 比特） |
+| `denied` | D | 1-bit访问拒绝标志（如触发PMP/防火墙违例），置1时该操作未产生副作用且不改变状态/权限 |
+| `corrupt` | A、B、C、D | 逐拍（per-Beat）数据损坏标志（如不可纠正ECC错误）；当D通道 `denied == 1` 且带数据时，协议要求对应数据拍也置 `corrupt == 1` |
 
-| 信号字段             |  适用通道  | 含义与作用                                                                                       |
-| :--------------------- | :----------: | :------------------------------------------------------------------------------------------------- |
-| `opcode`             | A、B、C、D | 消息操作码，决定事务类型及是否携带数据负载                                                       |
-| `param`              | A、B、C、D | 子操作编码：原子类型、预取提示，或TL-C权限转换码（Grow/Cap/Shrink/Report）                       |
-| `size`               | A、B、C、D | 传输总字节数的以2为底对数，即实际字节数为 $2^{\text{size}}$                                      |
-| `source`             | A、B、C、D | **Client端事务ID** ；Manager响应时原样回传，用于支持乱序完成与多在途事务匹配                     |
-| `sink`               |    D、E    | **Manager端事务ID** ；Manager发 `Grant` 时分配，Client经E通道 `GrantAck` 回传以释放Manager跟踪槽 |
-| `address`            |  A、B、C  | 自然对齐的物理目标地址                                                                           |
-| `mask`               |    A、B    | 字节有效掩码，用于 `PutPartialData` 或小于总线宽度的子字访问                                     |
-| `data`               | A、B、C、D | 传输数据负载（位宽为 $8w$ 比特）                                                                 |
-| `denied` / `corrupt` |  A、C、D  | `denied` 表示Manager拒绝执行请求； `corrupt` 表示当前数据拍存在校验/ECC错误                      |
+### 2.3 并发追踪机制与为什么需要E通道
 
-### 3.3 并发追踪与为什么需要E通道
+在多核乱序系统中，仅靠A/D两通道和Client的 `source` 足以追踪普通非缓存读写，但在 **TL-C缓存权限转移** 中却远远不够—— **E通道与 `sink` 字段的核心职责是充当Manager侧的权限串行化终点** 。
 
-TileLink **不要求不同 `source` 的请求按发送顺序返回响应** ，以充分释放乱序与并行访存吞吐：
+考虑没有E通道时会发生的 **Probe超车竞态** ：
 
-- **Client侧追踪（ `source` ）** ：Client为每个在途请求（如MSHR项）分配唯一 `source` ；在收到该请求对应的响应前不得复用该 `source` 。
-- **Manager侧串行化（ `sink` + E通道）** ：
-  - 当L2向Core 0发 `GrantData` 授予某缓存块权限后，报文尚在片上网络传输中，Core 0还未真正收到。
-  - 若此时Core 1立即请求同一地址，L2若马上向Core 0发B通道 `Probe` ，该 `Probe` 可能在网络中绕道超过 `GrantData` 提前抵达Core 0，导致一致性混乱。
-  - 因此L2在发 `Grant` 时携带自身追踪槽编号 `sink` 并锁住该地址，直到收到Core 0发回的 `E: GrantAck(sink)` 确认权限已落袋，才释放锁与 `sink` 槽位。这就是 **E通道作为串行化终点** 的根本作用。
+1. Core 0向L2请求某块权限，L2处理完后经D通道发回 `GrantData` ；但此时报文还在片上网络中传输，尚未抵达Core 0；
+2. 紧接着下一拍Core 1也请求同一地址，若L2以为Core 0已经拿到权限、立刻经B通道向Core 0发 `ProbeBlock` ；
+3. 由于B与D是两条独立通道且可能走不同路由， `ProbeBlock` 极易 **超过 `GrantData` 提前抵达Core 0** ——此时Core 0根本还没拿到该块，要么误回 `Nothing` 导致后续收到 `GrantData` 后偷偷留下一份幽灵副本，要么状态机直接错乱。
+
+**TileLink的解法（ `sink` + E通道锁定）** ：
+
+1. L2发出 `D: Grant / GrantData` 时，为该笔事务分配自身追踪槽号 `sink` 并 **锁定该地址的目录槽** （暂缓向该核发送针对此地址的新 `Probe` ）；
+2. Core 0真正收到 `Grant / GrantData` 并将数据与权限写入本地L1后，向E通道回发单拍 `E: GrantAck(sink)` ；
+3. L2收到 `GrantAck(sink)` 后，确认权限已在Core 0端彻底落袋，这才释放该 `sink` 槽位与地址锁，允许后续请求继续推进。
+
+### 2.4 核心消息类型总览
+
+**非缓存消息（TL-UL / TL-UH，仅用A、D通道）** ：
+
+| 请求通道（A） | 最低层级 | 响应通道（D） | 语义说明 |
+| :--- | :---: | :--- | :--- |
+| `Get` | TL-UL | `AccessAckData` | 读取指定地址与大小的数据（TL-UL限单拍，TL-UH支持Burst） |
+| `PutFullData` | TL-UL | `AccessAck` | 全掩码写入数据（覆盖访问区间全部字节） |
+| `PutPartialData` | TL-UL | `AccessAck` | 按 `mask` 部分字节写入数据 |
+| `ArithmeticData` | TL-UH | `AccessAckData` | 原子算术读改写（MIN/MAX/MINU/MAXU/ADD），返回原旧值 |
+| `LogicalData` | TL-UH | `AccessAckData` | 原子逻辑读改写（XOR/OR/AND/SWAP），返回原旧值 |
+| `Intent` | TL-UH | `HintAck` | 预取或提前准备缓存提示（Read/Write Intent），不返回数据 |
+
+**缓存一致性消息（TL-C，使用A~E五通道）** ：
+
+| 事务类型 | 发起通道与消息 | 响应与确认路径 | 语义说明 |
+| :--- | :--- | :--- | :--- |
+| **获取数据与权限** | `A: AcquireBlock` | `D: GrantData` → `E: GrantAck` | Client缺失缓存块，请求拉取数据并提升权限（若只需升级权限也可返回 `Grant` ） |
+| **仅获取写权限** | `A: AcquirePerm` | `D: Grant` → `E: GrantAck` | Client已有只读副本（或准备整行覆盖写），仅请求升至可写权限，省去数据块传输 |
+| **探测数据与权限** | `B: ProbeBlock` | `C: ProbeAck` / `ProbeAckData` | Manager探测某块：若Client持有脏数据必须经 `ProbeAckData` 写回，否则 `ProbeAck` 仅报降权 |
+| **仅探测权限** | `B: ProbePerm` | `C: ProbeAck` / `ProbeAckData` | Manager用于降级/回收权限（如配合他核 `AcquirePerm` 失效只读副本；若持有脏块仍须写回） |
+| **主动释放（干净）** | `C: Release` | `D: ReleaseAck` | Client容量替换驱逐干净块并通知Manager降权（无需E通道） |
+| **主动释放（脏写回）** | `C: ReleaseData` | `D: ReleaseAck` | Client容量替换驱逐脏块并写回最新数据（无需E通道） |
 
 ---
 
-## 4. 核心消息类型总览
+## 3. TL-C缓存一致性：权限树与状态转换
 
-### 4.1 非缓存消息（TL-UL / TL-UH）
+### 3.1 树形权限模型（Nothing / Branch / Trunk / Tip）
 
+传统扁平总线监听常用MESI四态命名，但当缓存层次扩展到“私有L1 → 私有/簇内L2 → 共享L3 → 主存”多级树状结构时，单层MESI难以直接表达“父缓存把写权限借给了某个子缓存”的中间态。TileLink-C将每个节点对某数据块的权限抽象为 **缓存树上的四种角色** ：
 
-| 请求通道（A）    | 最低层级 | 响应通道（D）   | 语义说明                                                |
-| :----------------- | :--------: | :---------------- | :-------------------------------------------------------- |
-| `Get`            |  TL-UL  | `AccessAckData` | 读取指定地址与大小的数据                                |
-| `PutFullData`    |  TL-UL  | `AccessAck`     | 全掩码写入数据（覆盖访问区间全部字节）                  |
-| `PutPartialData` |  TL-UL  | `AccessAck`     | 按 `mask` 部分字节写入数据                              |
-| `ArithmeticData` |  TL-UH  | `AccessAckData` | 原子算术读改写（MIN/MAX/MINU/MAXU/ADD），返回旧值       |
-| `LogicalData`    |  TL-UH  | `AccessAckData` | 原子逻辑读改写（XOR/OR/AND/SWAP），返回旧值             |
-| `Intent`         |  TL-UH  | `HintAck`       | 预取或提前准备缓存提示（Read/Write Intent），不返回数据 |
+| 权限角色 | 线上传输简称 | 本地读/写能力 | 与MESI直观对应 | 树形语义说明 |
+| :--- | :---: | :---: | :---: | :--- |
+| **Nothing** | `N` | 无读、无写 | Invalid (`I`) | 本地无有效副本 |
+| **Branch** | `B` | 只读、不可写 | Shared (`S`) | 共享只读叶节点，允许多个副本并存，数据必干净 |
+| **Trunk** | `T` | 本地不可直接读写 | （父级目录中继态） | 位于通往唯一 `Tip` 的主干路径上，已将写权下放给某子缓存；需先 `Probe` 回收写权后才可恢复读写 |
+| **Tip** | `T` | 可读、可写 | Exclusive (`E`) / Modified (`M`) | 权限树中唯一的读写权限持有者（串行化点）；数据是否脏由节点本地 `dirty` 位记录 |
 
-### 4.2 缓存一致性消息（TL-C）
-
-
-| 事务类型               | 发起通道与消息    | 响应/确认路径                   | 语义说明                                                                              |
-| :----------------------- | :------------------ | :-------------------------------- | :-------------------------------------------------------------------------------------- |
-| **获取数据与权限**     | `A: AcquireBlock` | `D: GrantData` → `E: GrantAck` | Client缺失缓存块，请求拉取数据并提升权限（也可在无需数据时返回 `Grant` ）             |
-| **仅升级权限**         | `A: AcquirePerm`  | `D: Grant` → `E: GrantAck`     | Client已有有效只读副本（Branch），仅请求升至可写权限（Tip），省去数据重传             |
-| **探测数据与权限**     | `B: ProbeBlock`   | `C: ProbeAck` / `ProbeAckData`  | Manager探测某块：若Client持有脏数据则经 `ProbeAckData` 写回，否则 `ProbeAck` 仅报降权 |
-| **仅探测权限**         | `B: ProbePerm`    | `C: ProbeAck` / `ProbeAckData`  | Manager用于收集/降级权限（如配合 `AcquirePerm` 消除其他只读副本）                     |
-| **主动释放（干净）**   | `C: Release`      | `D: ReleaseAck`                 | Client主动驱逐干净缓存块并通知Manager降权（无需E通道）                                |
-| **主动释放（脏写回）** | `C: ReleaseData`  | `D: ReleaseAck`                 | Client主动驱逐脏缓存块并写回最新数据（无需E通道）                                     |
-
----
-
-## 5. TL-C缓存一致性：权限树与状态转换
-
-### 5.1 树形权限模型（Nothing / Branch / Trunk / Tip）
-
-与扁平总线监听常用的MESI命名不同，TileLink-C面向任意深度的多级树状缓存层次，将每个缓存节点对某数据块的权限抽象为 **树上的四种位置角色** ：
-
-
-| 权限角色    | 简写 |    读/写能力    |          与MESI直观对应          | 树形语义说明                                                                             |
-| :------------ | :----: | :----------------: | :--------------------------------: | :----------------------------------------------------------------------------------------- |
-| **Nothing** | `N` |    无读、无写    |          Invalid (`I`)          | 本地无有效副本                                                                           |
-| **Branch**  | `B` |   只读、不可写   |           Shared (`S`)           | 共享只读叶节点，允许多个副本并存，数据必干净                                             |
-| **Trunk**   | `T` | 本地不可直接读写 |          （层次目录态）          | 位于通往唯一 `Tip` 的主干路径上，已将写权下放给某子缓存；需先 `Probe` 回收后才可恢复读写 |
-| **Tip**     | `T` |    可读、可写    | Exclusive (`E`) / Modified (`M`) | 权限树中唯一的读写权限持有者（串行化点）；是否脏由节点本地 `dirty` 位记录                |
-
-对任意一个缓存块地址，全局缓存树在稳定态下满足 **全局单写或多读不变式** ，合法形态可直观表示为：
+**全局不变式与递归自相似** ：对任意一个缓存块地址，全局缓存树在稳定态下永远满足 **“全局唯一Tip（单写者），或仅由Tip及其下属多个Branch组成（多读者）”** 。更关键的是，相邻父子接口之间只需暴露 `N / B / T` 三档权限（父节点只需把写权交给子节点，自身即从 `Tip` 变为 `Trunk` ），使得2级、3级乃至多簇缓存全部复用完全一致的协议状态机：
 
 ```text
   形态一：多核共享只读（Tip 停留在 L2）         形态二：单核独占可写（Tip 下放到 Core 0）
@@ -176,49 +170,48 @@ TileLink **不要求不同 `source` 的请求按发送顺序返回响应** ，�
       (只读, 干净)     (只读, 干净)                 (可读可写/可脏)     (无效)
 ```
 
-该模型的优雅之处在于 **递归自相似** ：无论系统是2级缓存还是3级多簇缓存，每对相邻父子接口都只需遵守同一套TL-C消息协议，无需关心更上层或更下层的具体实现。
+### 3.2 四类权限转换参数（ `param` ）
 
-### 5.2 四类权限转换参数（ `param` ）
+TL-C在各通道消息的 `param` 字段中显式编码权限跃迁方向，共四类（线上传输统一使用 `N` / `B` / `T` 标识权限等级）：
 
-TL-C在消息 `param` 字段中显式编码权限变化，共四类（协议线上传输用 `N` / `B` / `T` 表示权限等级）：
+| 类别 | 使用消息 | 可选编码 | 含义与作用 |
+| :--- | :--- | :--- | :--- |
+| **Grow（升权请求）** | `AcquireBlock` / `AcquirePerm` | `NtoB` 、 `NtoT` 、 `BtoT` | Client向Manager声明“本地当前权限 → 期望升至的目标权限” |
+| **Cap（上限/授权目标）** | `ProbeBlock` / `ProbePerm` / `Grant` / `GrantData` | `toT` 、 `toB` 、 `toN` | Manager指令：在 `Probe` 中限定降权后 **最高允许保留** 的权限；在 `Grant` 中表示授予Client的权限 |
+| **Shrink / Prune（降权）** | `Release` / `ReleaseData` / `ProbeAck` / `ProbeAckData` | `TtoB` 、 `TtoN` 、 `BtoN` | Client回报已将本地权限从高位降至低位（若原持脏数据则必须用 `*Data` 写回） |
+| **Report（维持汇报）** | `ProbeAck` / `ProbeAckData` / `Release` | `TtoT` 、 `BtoB` 、 `NtoN` | Client权限未下降（例如被 `Probe(toB)` 时本地原本已是 `B` 或 `N` ），仅做状态汇报 |
 
-
-| 类别                       | 使用消息                                                | 可选编码                   | 含义                                                                                            |
-| :--------------------------- | :-------------------------------------------------------- | :--------------------------- | :------------------------------------------------------------------------------------------------ |
-| **Grow（升权请求）**       | `AcquireBlock` / `AcquirePerm`                          | `NtoB` 、 `NtoT` 、 `BtoT` | Client向Manager声明“我当前是什么权限，想升到什么权限”                                         |
-| **Cap（上限/授权目标）**   | `ProbeBlock` / `ProbePerm` / `Grant` / `GrantData`      | `toT` 、 `toB` 、 `toN`    | Manager指令：在 `Probe` 中表示降权后 **最高允许保留** 的权限；在 `Grant` 中表示授予Client的权限 |
-| **Shrink / Prune（降权）** | `Release` / `ReleaseData` / `ProbeAck` / `ProbeAckData` | `TtoB` 、 `TtoN` 、 `BtoN` | Client回报已将权限从高位降至低位（若原持脏数据则必须用 `*Data` 写回）                           |
-| **Report（维持汇报）**     | `ProbeAck` / `ProbeAckData` / `Release`                 | `TtoT` 、 `BtoB` 、 `NtoN` | Client权限未变化（例如被 `Probe(toB)` 时本地原本已是 `B` 或 `N` ），仅做状态汇报                |
+**设计细节：为什么升权请求同时声明源权限与目标权限（如 `BtoT` ）？** 当Client已有只读副本并请求 `BtoT` 升权时，如果途中恰好被其他核的 `Probe(toN)` 抢先失效，Manager收到 `AcquireBlock(BtoT)` 后即可察觉Client已不再持有有效数据，自动改为返回携带最新数据的 `GrantData(toT)` 而非空壳 `Grant(toT)` ；而 `AcquirePerm` 因为仅要权限、不需要数据（常见于已确认不会丢失或整行覆盖写的场景），Manager只需返回 `Grant(toT)` 即可。
 
 ---
 
-## 6. 典型TL-C事务交互时序
+## 4. 典型TL-C交互时序、并发竞态与AXI对比
 
-### 6.1 场景一：写缺失触发跨核Probe与完整五通道握手
+### 4.1 场景一：写缺失触发跨核Probe与完整五通道握手
 
-假设某缓存块原本被Core 1独占并写脏（ `Core 1 = Tip(dirty)` ， `L2 = Trunk` ， `Core 0 = Nothing` ）。此时Core 0发生写缺失，需获取该块的独占写权限：
+假设某缓存块原本被Core 1独占并写脏（ `Core 1 = Tip(dirty)` ， `L2 = Trunk` ， `Core 0 = Nothing` ）。此时Core 0发生写缺失，需拉取最新数据并获取独占写权限：
 
 ```text
   Core 0 (Client)                L2 / Directory (Manager)               Core 1 (Client)
     [Nothing]                           [Trunk]                          [Tip, dirty]
         |                                  |                                  |
         |--- A: AcquireBlock(NtoT, src) -->|                                  |
-        |                                  | (分配MSHR, 查目录知Core1持T)      |
+        |                                  | (分配MSHR, 查目录知Core1持T)     |
         |                                  |--- B: ProbeBlock(toN) ---------->|
         |                                  |                                  | (查本地Tag命中脏块,
         |                                  |                                  |  状态置为 Nothing)
         |                                  |<-- C: ProbeAckData(TtoN, data) --|
-        |                                  | (更新L2数据/目录, 分配sink)       |
+        |                                  | (更新L2数据/目录, 分配sink)      |
         |<-- D: GrantData(toT, data, sink)-|                                  |
-   (写入L1, 置为Tip)                        |                                  |
+   (写入L1, 置为Tip)                       |                                  |
         |--- E: GrantAck(sink) ----------->|                                  |
-        |                                  | (释放MSHR, 事务串行化完成)         |
+        |                                  | (释放MSHR与sink, 串行化完成)     |
      [Tip]                              [Trunk]                            [Nothing]
 ```
 
-*注：若Core 0原本已持有只读副本（ `Branch` ），且Core 1也持有 `Branch` ，则Core 0只需发 `A: AcquirePerm(BtoT)` ；L2向Core 1发 `B: ProbePerm(toN)` 令其失效并收到 `C: ProbeAck(BtoN)` 后，向Core 0返回不含数据的 `D: Grant(toT, sink)` ，最后Core 0回 `E: GrantAck(sink)` 即可，全程零数据块搬运。*
+> **仅升级权限变体（零数据搬运）** ：若Core 0与Core 1原本均持有只读副本（ `Branch` ），Core 0只需发 `A: AcquirePerm(BtoT)` ；L2向Core 1发 `B: ProbePerm(toN)` 令其失效并收回 `C: ProbeAck(BtoN)` 后，向Core 0返回不含数据的 `D: Grant(toT, sink)` ，最后Core 0回 `E: GrantAck(sink)` 即可，避免无谓的64B数据搬运。
 
-### 6.2 场景二：缓存容量替换与主动释放（Release）
+### 4.2 场景二：缓存容量替换与主动释放（Release）
 
 当Core 0的L1缓存集合满，需要驱逐一个脏块（ `Tip(dirty)` ）腾出槽位时，由Client在C通道主动发起释放，整个过程只需 **C、D两通道** ：
 
@@ -226,37 +219,36 @@ TL-C在消息 `param` 字段中显式编码权限变化，共四类（协议线�
   Core 0 (Client)                L2 / Directory (Manager)
    [Tip, dirty]                         [Trunk]
         |                                  |
-   (本地置为Nothing)                        |
+   (本地置为Nothing, 脏行入WBB)            |
         |--- C: ReleaseData(TtoN, data) -->|
         |                                  | (写入L2, 目录收回Core0权限,
         |                                  |  L2状态恢复为Tip)
         |<-- D: ReleaseAck(src) -----------|
-   (释放本地写回缓冲)                       |
+   (释放Writeback Buffer槽位)              |
     [Nothing]                            [Tip]
 ```
 
-**为什么主动释放不需要E通道？** 因为Client在发出 `Release` / `ReleaseData` 时就已经主动放弃本地权限，不存在“Manager授予新权限后担心后续Probe超车”的竞态；收到 `ReleaseAck` 即代表写回与降权已在Manager端全局可见，Client可直接释放本地追踪表项。
+**为什么主动释放不需要E通道？** 因为Client在发出 `Release` / `ReleaseData` 之前就已经主动放弃本地权限，不存在“Manager刚授予新权限、后续Probe抢跑超车”的风险；收到 `D: ReleaseAck` 即表明写回与降权已在Manager端全局可见，Client可直接释放本地Writeback Buffer追踪项。
 
----
+### 4.3 典型并发竞态：Release撞上Probe与Acquire撞上Probe
 
-## 7. 关键工程边界与AXI对比
+在多核异步互连中，同一缓存块上的并发竞态是验证与RTL实现最容易踩坑的地方。TileLink借助通道优先级与显式串行化规则将两类高频竞态干净收口：
 
-### 7.1 典型并发竞态：Release撞上Probe
+- **竞态一：主动 `Release` 撞上外部 `Probe`**
+  - **场景** ：Core 0刚因替换把某块的 `C: ReleaseData(TtoN)` 发出（尚未收到 `D: ReleaseAck` ），同时L2因Core 1请求在B通道向Core 0发来了同一地址的 `B: ProbeBlock(toN)` 。两条消息在网络中迎面擦肩。
+  - **协议解决规则（防错序、防死锁）** ：
+    - **Manager侧（L2）** ：由于 `ReleaseData` 已在C通道上送出，L2先收到 `ReleaseData` ，照常接收脏数据、更新目录并经更高优先级的D通道回发 `D: ReleaseAck` （不可因正在等 `ProbeAck` 而阻塞消费C通道的 `ReleaseData` ，否则违反 $D > C > B$ 无死锁不变式）。
+    - **Client侧（Core 0）** ：按照TileLink 1.8.1的在途事务约束，Core 0在发出的 `Release` 尚未收到 `D: ReleaseAck` 之前，**不得针对同一块发送 `ProbeAck`** ——必须先等待高优先级D通道的 `ReleaseAck` 抵达、确认主动释放彻底完成后，再针对刚才暂存的 `ProbeBlock` 回复不含数据的 `C: ProbeAck(NtoN)` 告知“本地已无权限与数据”，从而保证L2端状态清晰收口且绝不死锁。
+- **竞态二：在途 `Acquire` 撞上外部 `Probe`**
+  - **场景** ：Core 0的L1 MSHR针对地址X发出了 `A: AcquireBlock(BtoT)` （本地原本持 `Branch` ），在收到 `D: Grant` 之前，先收到了L2因Core 1更早到达而发来的 `B: ProbeBlock(toN)` 。
+  - **协议解决规则** ：因为 $B > A$ 且 `Probe` 属于更早被L2串行化的请求，Core 0必须 **优先响应 `Probe`** ——把本地 `Branch` 降为 `Nothing` 并回发 `C: ProbeAck(BtoN)` ；不得因为MSHR正在等 `Grant` 而阻塞B通道，否则必然死锁。随后L2处理Core 0排在后面的 `AcquireBlock` 时，会因已知Core 0已被降权而通过 `GrantData(toT)` 补发最新数据。
 
-在异步并发系统中，经常出现如下边界场景：Core 0刚把某块的 `ReleaseData` 放入C通道发出（尚未收到 `ReleaseAck` ），同时L2因Core 1的请求在B通道向Core 0发来了同一地址的 `ProbeBlock` 。
+### 4.4 TileLink与AXI4 / ACE简明对比
 
-TileLink的通道优先级与状态机规则使这一竞态可以干净收口：
-
-- **Manager侧视角** ：由于通道优先级 $C > B$ 且两消息发往相反方向，L2会在发出 `Probe` 后先收到Core 0的 `ReleaseData` 。L2须等待对应 `Probe` 的 `ProbeAck` 返回（或在协议允许范围内按规则分别响应 `ReleaseAck` ），不得混淆主动 `Release` 与被动 `ProbeAck` 。
-- **Client侧视角** ：Core 0本地已将该块转为 `Nothing` 且正在等 `ReleaseAck` ；此时收到 `ProbeBlock` ，只需回传不含数据的 `C: ProbeAck(NtoN)` 告知“本地已无权限与数据”，同时继续等待原先的 `D: ReleaseAck` 完成释放流程。
-
-### 7.2 TileLink与AXI4 / ACE简明对比
-
-
-| 对比维度            | TileLink（TL-UL / UH / C）                     | AXI4 / ACE                                                               |
-| :-------------------- | :----------------------------------------------- | :------------------------------------------------------------------------- |
-| **协议开放性**      | 开放免费标准，RISC-V开源核首选                 | ARM AMBA工业标准，商用IP生态最广                                         |
-| **读写与通道划分**  | 请求复用A通道、响应复用D通道；TL-C用A~E共5通道 | AXI4读写地址/数据/响应分离（AW/W/B/AR/R共5通道）；ACE另增AC/CR/CD共8通道 |
-| **缓存一致性**      | TL-C原生内建树状权限一致性，天然支持多级级联   | AXI4不含一致性；需升级至ACE或CHI协议                                     |
-| **地址对齐与Burst** | 强约束2的幂次大小与自然对齐，控制逻辑更精简    | 支持非对齐访问、INCR/WRAP/FIXED多种Burst，灵活性更高但译码更复杂         |
-| **典型无死锁手段**  | 协议强制定义 $E > D > C > B > A$ 单向优先级DAG | 依赖虚拟通道/严格ID保序规则与互连拓扑约束                                |
+| 对比维度 | TileLink（TL-UL / UH / C） | AXI4 / ACE |
+| :--- | :--- | :--- |
+| **协议开放性** | 开放免费标准，RISC-V开源核生态首选 | ARM AMBA工业标准，商用SoC与IP生态最广 |
+| **读写与通道划分** | 请求复用A通道、响应复用D通道；TL-C用A~E共5通道 | AXI4读写地址/数据/响应分离（AW/W/B/AR/R共5通道）；ACE另增AC/CR/CD共8通道 |
+| **缓存一致性** | TL-C原生内建树状权限一致性，天然支持多级级联 | AXI4不含一致性；需升级至ACE（监听）或CHI（分组网状一致性） |
+| **地址对齐与Burst** | 强约束 $2^s$ 大小与自然对齐，控制逻辑更精简 | 支持非对齐访问、INCR/WRAP/FIXED多种Burst，灵活性更高但译码更复杂 |
+| **典型无死锁手段** | 协议强制定义 $E > D > C > B > A$ 单向优先级DAG | 依赖同ID严格保序规则、虚拟通道与互连拓扑约束 |
